@@ -8,14 +8,17 @@
 # Uso: scripts/configurar-credenciais.sh             (confere e cadastra)
 #      SEM_ENVIO=1 scripts/configurar-credenciais.sh (só confere)
 set +x          # rastreio desligado antes de qualquer leitura de chave
+set +a          # nada é exportado automaticamente para os subprocessos
 set -euo pipefail
 umask 077
+unset valor     # garante que a variável da chave não chegue exportada
 cd "$(dirname "$0")/.."
 
 readonly ARQUIVO=".env.agentes"
-readonly REPO="MarcioHenriqueVS/esteira-qa-lab"
+readonly REPO="github.com/MarcioHenriqueVS/esteira-qa-lab"   # host fixo, sem depender de GH_HOST
 readonly AMBIENTE="agentes"
 readonly NOMES=(ANTHROPIC_API_KEY OPENAI_API_KEY LINEAR_API_KEY)
+readonly PADRAO_LINHA='^[[:space:]]*(#.*)?$|^[[:space:]]*(ANTHROPIC_API_KEY|OPENAI_API_KEY|LINEAR_API_KEY)[[:space:]]*='
 
 if [ ! -f "$ARQUIVO" ]; then
   echo "Arquivo $ARQUIVO não encontrado. Copie .env.agentes.example para $ARQUIVO e preencha." >&2
@@ -78,8 +81,12 @@ try:
     corpo = json.load(open(sys.argv[1], encoding="utf-8"))
 except ValueError:
     sys.exit(1)
-viewer = ((corpo.get("data") or {}).get("viewer") or {}) if isinstance(corpo, dict) else {}
-sys.exit(0 if not corpo.get("errors") and isinstance(viewer.get("id"), str) and viewer["id"] else 1)
+if not isinstance(corpo, dict) or corpo.get("errors"):
+    sys.exit(1)
+dados = corpo.get("data")
+viewer = dados.get("viewer") if isinstance(dados, dict) else None
+ident = viewer.get("id") if isinstance(viewer, dict) else None
+sys.exit(0 if isinstance(ident, str) and ident else 1)
 PY
   then
     echo "200"
@@ -88,8 +95,17 @@ PY
   fi
 }
 
-# 1. Validação de todas as linhas antes de qualquer rede ou envio.
+# 1. Validação de todas as linhas antes de qualquer rede ou envio: só linhas vazias,
+#    comentários e atribuições às três chaves previstas.
 problemas=0
+numero=0
+while IFS= read -r linha || [ -n "$linha" ]; do
+  numero=$((numero + 1))
+  if ! printf '%s\n' "${linha%$'\r'}" | grep -qE "$PADRAO_LINHA"; then
+    echo "linha $numero fora do formato (esperado: comentário, vazia ou NOME=valor de uma das três chaves)" >&2
+    problemas=$((problemas + 1))
+  fi
+done < "$ARQUIVO"
 for nome in "${NOMES[@]}"; do
   if ! ler "$nome" > /dev/null; then
     problemas=$((problemas + 1))
