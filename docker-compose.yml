@@ -1,0 +1,42 @@
+name: esteira-qa-lab
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: lab
+      POSTGRES_DB: lab
+    ports:
+      - "127.0.0.1:41432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lab -d lab"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: app/backend
+      args:
+        BUILD_SHA: ${BUILD_SHA_API:-local}
+        BUILD_EM: ${BUILD_EM:-}
+    environment:
+      LAB_DATABASE_URL: postgresql+psycopg://lab:lab@db:5432/lab
+      LAB_JWT_SEGREDO: ${LAB_JWT_SEGREDO:?defina LAB_JWT_SEGREDO no .env}
+      LAB_SENHA_SEED: ${LAB_SENHA_SEED:?defina LAB_SENHA_SEED no .env}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:41000:8000"
+
+  web:
+    build:
+      context: app/frontend
+      args:
+        BUILD_SHA: ${BUILD_SHA_WEB:-local}
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:41080:80"

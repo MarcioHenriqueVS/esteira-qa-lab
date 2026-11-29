@@ -28,6 +28,33 @@ Laboratório para experimentar, elaborar e validar ideias, fluxos e ferramentas 
 | `docs/decisoes/` | Decisões de arquitetura e processo |
 | `docs/experimentos/` | Registro de cada experimento |
 
+## Como rodar localmente
+
+Pré-requisitos: Docker, [uv](https://docs.astral.sh/uv/) e Node 20.
+
+```bash
+cp .env.example .env            # preencha LAB_SENHA_SEED e LAB_JWT_SEGREDO
+docker compose up -d --build    # web em http://127.0.0.1:41080, API em :41000
+```
+
+Testes:
+
+```bash
+# backend (os de integração precisam de LAB_DATABASE_URL apontando para um banco de teste)
+cd app/backend && uv sync && uv run ruff check . && uv run pytest
+# front
+cd app/frontend && npm ci && npm run typecheck && npm test
+# smoke no navegador, com o compose no ar
+cd e2e && npm ci && npx playwright install chromium
+LAB_SHA_ESPERADO=local LAB_SENHA_SEED=... npx playwright test
+# peças da esteira
+python3 -m unittest discover -s esteira/tests
+```
+
+## Esteira
+
+O workflow `.github/workflows/esteira.yml` roda em todo PR para `main`: `backend`, `frontend` e `verificacao` publicam o resultado, e `decisao` aplica `esteira/politicas/avanco.toml`. Só a decisão `aprovado` deixa o check verde. Detalhes na decisão 0004.
+
 ## Estado
 
-Estrutura inicial. Próximo passo: o app de exemplo.
+M0 (esteira mínima) em andamento: ver `docs/aceites/M0-esteira-minima.md`.

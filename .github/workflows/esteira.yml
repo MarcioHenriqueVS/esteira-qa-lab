@@ -1,0 +1,314 @@
+# Esteira do laboratório (aceite M0, decisão 0004).
+# Jobs obrigatórios publicam resultado-<job>.json; o job "decisao" aplica a política
+# vigente e só fica verde com "aprovado".
+name: esteira
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      simular:
+        description: "Simular um caminho de decisão (não autoriza merge)"
+        type: choice
+        options: [nenhuma, falha, versao-errada, ambiente-fora]
+        default: nenhuma
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esteira-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  SIMULAR: ${{ inputs.simular || 'nenhuma' }}
+
+jobs:
+  candidata:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.resolver.outputs.sha }}
+    steps:
+      - id: resolver
+        name: Resolver o SHA da candidata
+        env:
+          SHA_PR: ${{ github.event.pull_request.head.sha }}
+          SHA_EVENTO: ${{ github.sha }}
+        run: |
+          sha="${SHA_PR:-$SHA_EVENTO}"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Candidata: $sha (simulação: $SIMULAR)"
+
+  backend:
+    needs: candidata
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: lab
+          POSTGRES_PASSWORD: lab
+          POSTGRES_DB: lab_teste
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lab -d lab_teste"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      SHA: ${{ needs.candidata.outputs.sha }}
+      LAB_DATABASE_URL: postgresql+psycopg://lab:lab@127.0.0.1:5432/lab_teste
+      LAB_EXIGIR_INTEGRACAO: "1"
+    steps:
+      - id: checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+      - id: python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - id: dependencias
+        name: Instalar dependências
+        working-directory: app/backend
+        run: |
+          python -m pip install --quiet "uv==0.8.15"
+          uv sync --frozen
+      - id: testes
+        name: Lint e testes (unitários, integração e esteira)
+        working-directory: app/backend
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+          uv run pytest -q
+          (cd ../.. && python -m unittest discover -s esteira/tests)
+      - name: Registrar resultado
+        if: always()
+        run: >-
+          python3 esteira/bin/resultado.py --job backend --sha "$SHA"
+          --fase "checkout=${{ steps.checkout.outcome }}"
+          --fase "python=${{ steps.python.outcome }}"
+          --fase "dependencias=${{ steps.dependencias.outcome }}"
+          --execucao "testes=${{ steps.testes.outcome }}"
+      - name: Publicar resultado
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: resultado-backend
+          path: resultados/resultado-backend.json
+          if-no-files-found: ignore
+
+  frontend:
+    needs: candidata
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SHA: ${{ needs.candidata.outputs.sha }}
+    steps:
+      - id: checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+      - id: node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: app/frontend/package-lock.json
+      - id: dependencias
+        name: Instalar dependências
+        working-directory: app/frontend
+        run: npm ci
+      - id: testes
+        name: Typecheck, testes e build
+        working-directory: app/frontend
+        env:
+          VITE_BUILD_SHA: ${{ env.SHA }}
+        run: |
+          npm run typecheck
+          npm test
+          npm run build
+      - name: Registrar resultado
+        if: always()
+        run: >-
+          python3 esteira/bin/resultado.py --job frontend --sha "$SHA"
+          --fase "checkout=${{ steps.checkout.outcome }}"
+          --fase "node=${{ steps.node.outcome }}"
+          --fase "dependencias=${{ steps.dependencias.outcome }}"
+          --execucao "testes=${{ steps.testes.outcome }}"
+      - name: Publicar resultado
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: resultado-frontend
+          path: resultados/resultado-frontend.json
+          if-no-files-found: ignore
+
+  verificacao:
+    needs: candidata
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SHA: ${{ needs.candidata.outputs.sha }}
+    steps:
+      - id: checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+      - id: credenciais
+        name: Gerar credenciais efêmeras (mascaradas)
+        run: |
+          senha="$(openssl rand -base64 24)"
+          segredo="$(openssl rand -hex 32)"
+          echo "::add-mask::$senha"
+          echo "::add-mask::$segredo"
+          {
+            echo "LAB_SENHA_SEED=$senha"
+            echo "LAB_JWT_SEGREDO=$segredo"
+          } >> "$GITHUB_ENV"
+      - id: subir
+        name: Subir o ambiente da candidata
+        run: |
+          sha_api="$SHA"
+          if [ "$SIMULAR" = "versao-errada" ]; then
+            sha_api="0000000000000000000000000000000000000000"
+          fi
+          export BUILD_SHA_API="$sha_api" BUILD_SHA_WEB="$SHA" BUILD_EM="$(date -u +%FT%TZ)"
+          docker compose up -d --build
+          if [ "$SIMULAR" = "ambiente-fora" ]; then
+            docker compose stop api
+          fi
+      - id: prontidao
+        name: Aguardar prontidão (prazo da política)
+        run: |
+          prazo="$(python3 -c 'import tomllib; print(tomllib.load(open("esteira/politicas/avanco.toml", "rb"))["prazo_prontidao_segundos"])')"
+          fim=$(( $(date +%s) + prazo ))
+          until curl -fsS -o /dev/null http://127.0.0.1:41000/api/health \
+             && curl -fsS -o /dev/null http://127.0.0.1:41080/; do
+            if [ "$(date +%s)" -ge "$fim" ]; then
+              echo "::error::o ambiente não ficou pronto em ${prazo}s"
+              exit 1
+            fi
+            sleep 3
+          done
+          echo "Ambiente pronto."
+      - id: identidade
+        name: Conferir a identidade dos builds
+        run: |
+          mkdir -p resultados
+          api="$(curl -fsS http://127.0.0.1:41000/api/version)"
+          web="$(curl -fsS http://127.0.0.1:41080/versao.json)"
+          python3 - "$api" "$web" <<'PY'
+          import json, os, sys
+          api, web = json.loads(sys.argv[1]), json.loads(sys.argv[2])
+          ident = {"api": api.get("sha"), "web": web.get("sha"), "dados": api.get("dados")}
+          with open("resultados/identidade.json", "w", encoding="utf-8") as f:
+              json.dump(ident, f)
+          esperado = os.environ["SHA"]
+          print(f"esperado={esperado} api={ident['api']} web={ident['web']}")
+          if ident["api"] != esperado or ident["web"] != esperado:
+              print("::error::a versão servida difere da candidata")
+              sys.exit(1)
+          PY
+      - id: dependencias_e2e
+        name: Instalar Playwright
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - id: smoke
+        name: Smoke no navegador
+        working-directory: e2e
+        env:
+          LAB_SHA_ESPERADO: ${{ env.SHA }}
+          LAB_SIMULAR_FALHA: ${{ env.SIMULAR == 'falha' && '1' || '0' }}
+        run: npx playwright test
+      - name: Registrar resultado e manifesto
+        if: always()
+        run: |
+          python3 esteira/bin/resultado.py --job verificacao --sha "$SHA" \
+            --fase "checkout=${{ steps.checkout.outcome }}" \
+            --fase "credenciais=${{ steps.credenciais.outcome }}" \
+            --fase "ambiente=${{ steps.subir.outcome }}" \
+            --fase "prontidao=${{ steps.prontidao.outcome }}" \
+            --fase "identidade=${{ steps.identidade.outcome }}" \
+            --fase "dependencias_e2e=${{ steps.dependencias_e2e.outcome }}" \
+            --execucao "smoke=${{ steps.smoke.outcome }}"
+          mkdir -p resultados/evidencia
+          python3 esteira/bin/manifesto.py --sha "$SHA" \
+            --politica esteira/politicas/avanco.toml \
+            --identidade resultados/identidade.json \
+            --playwright e2e/resultados/playwright.json \
+            --resultado resultados/resultado-verificacao.json \
+            --simulacao "$SIMULAR" \
+            --saida resultados/evidencia/manifesto.json
+          cp e2e/resultados/evidencia/inicio.png resultados/evidencia/ 2>/dev/null || true
+      - name: Guardar logs do ambiente
+        if: failure()
+        run: docker compose logs --no-color api web > resultados/evidencia/logs-ambiente.txt 2>&1 || true
+      - name: Publicar resultado
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: resultado-verificacao
+          path: resultados/resultado-verificacao.json
+          if-no-files-found: ignore
+      - name: Publicar evidência
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: evidencia-verificacao
+          path: resultados/evidencia/
+          if-no-files-found: ignore
+
+  decisao:
+    needs: [candidata, backend, frontend, verificacao]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      SHA: ${{ needs.candidata.outputs.sha }}
+    steps:
+      - name: Política e decisor vigentes (base)
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: vigente
+      - name: Candidata (usada só no bootstrap)
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+          path: candidata
+      - name: Baixar resultados dos jobs
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: resultado-*
+          path: resultados
+          merge-multiple: true
+      - name: Decidir
+        run: |
+          origem="base"
+          raiz="vigente"
+          if [ ! -f vigente/esteira/bin/decidir.py ] || [ ! -f vigente/esteira/politicas/avanco.toml ]; then
+            origem="bootstrap: política da própria candidata, exige revisão humana"
+            raiz="candidata"
+          fi
+          python3 "$raiz/esteira/bin/decidir.py" \
+            --politica "$raiz/esteira/politicas/avanco.toml" \
+            --resultados resultados \
+            --sha "$SHA" \
+            --saida decisao \
+            --simulacao "$SIMULAR" \
+            --origem-politica "$origem"
+      - name: Publicar decisão
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: decisao
+          path: decisao/
+          if-no-files-found: ignore

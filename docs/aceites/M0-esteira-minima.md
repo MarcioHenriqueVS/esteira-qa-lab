@@ -1,0 +1,51 @@
+# M0 — Esteira mínima
+
+> Contrato de entrada da fatia M0. Revisão 1 (2026-11-29). Fica no repositório até o time LAB existir no Linear; então vira o bloco de aceite do card.
+
+## Objetivo
+
+A esteira roda de ponta a ponta sobre o app: candidata identificada, ambiente efêmero no runner, smoke com evidência e decisão pela política com resultado **aprovado**, **reprovado** ou **inconclusivo**.
+
+## Escopo
+
+**Entra**
+
+- Compose com `db` (Postgres 16), `api` (FastAPI) e `web` (build do React servido por nginx, com proxy `/api` para a API). Portas locais só em 127.0.0.1: 41080 (web), 41000 (api), 41432 (db).
+- API: `GET /api/health`, `GET /api/version`, `POST /api/auth/login`, `GET /api/me`.
+- Semeadura determinística: duas empresas fictícias (Kits Alfa e Kits Beta), uma filial cada, dois usuários por empresa (perfis `operador` e `consulta`). A senha dos usuários vem de `LAB_SENHA_SEED`; no CI é gerada a cada execução.
+- Front: login; tela inicial com usuário, empresa e perfil; rodapé com o SHA curto do build do front.
+- Esteira no CI: jobs `backend`, `frontend`, `verificacao` e `decisao`, aplicando `esteira/politicas/avanco.toml`.
+- Decisões 0001 a 0004, `AGENTS.md` atualizado, README de `esteira/` corrigido.
+
+**Fica de fora:** produtos, estoque e pedidos (M1); flags; segunda filial; cadastro pela interface; fila de merge.
+
+## Critérios (dado → ação → esperado)
+
+| # | Dado | Ação | Esperado |
+|---|---|---|---|
+| C1 | API em execução e banco acessível | `GET /api/health` | 200 com banco ok. Com a API de pé, se o banco ficar inacessível, 503 em poucos segundos. Banco indisponível antes de a API subir é falta de prontidão (C9). |
+| C2 | Build com `BUILD_SHA=X` | `GET /api/version` | `sha = X` |
+| C3 | Usuário semeado | Login com senha certa | 200 e token. Senha errada e usuário inexistente devolvem o mesmo status (401) e o mesmo corpo. Senha acima de 72 bytes devolve 422, sem ecoar o valor. |
+| C4 | Token emitido para usuário da empresa A (testado nas duas empresas) | `GET /api/me` | Usuário, empresa A e perfil. Sem token, token adulterado, expirado, sem `exp` ou com empresa trocada: 401. |
+| C5 | Banco semeado | Semear de novo | Mesmos IDs, vínculos, perfis e contagens; nenhum registro duplicado; hashes não regravados. |
+| C6 | Ambiente da candidata no ar | Login válido no navegador | Tela inicial com usuário, empresa e perfil certos; rodapé com o SHA curto, e o SHA completo do build do front igual ao da candidata. |
+| C7 | Candidata correta | Execução da esteira | Decisão `aprovado`. |
+| C8 | Falha executada (asserção reprovada) | Execução da esteira | Decisão `reprovado`. |
+| C9 | Versão servida diferente da candidata, ambiente sem prontidão no prazo da política, ou evidência obrigatória ausente ou inválida | Execução da esteira | Decisão `inconclusivo`: check `decisao` vermelho com motivo explícito. |
+| C10 | Qualquer execução da verificação que consiga finalizar | Fim da execução | Manifesto com SHA esperado, SHAs observados, versão da política, semente dos dados e motivo; captura da tela inicial quando disponível. Sem trace bruto. |
+
+## Invariantes
+
+- `/me` nunca devolve dado de outra empresa.
+- Senha e token nunca aparecem em log nem em artefato; no CI, ambos são mascarados.
+- Segredos só por variável de ambiente.
+
+## Risco
+
+Baixo: infraestrutura do laboratório.
+
+## Como C8 e C9 são provados
+
+- Testes unitários do decisor cobrem a tabela de decisão.
+- Depois do merge, disparos manuais da esteira com `simular` = `falha`, `versao-errada` e `ambiente-fora` provam o encadeamento real. São marcados como simulação e não autorizam merge.
+- O GitHub não aplica rulesets em repositório privado de conta gratuita (resposta 403 verificada em 2026-11-29). Por isso C9 exige check vermelho com motivo; o bloqueio pelo GitHub depende de decisão sobre o plano. Até lá vale a regra da decisão 0004: merge só pelo comando que confere a decisão.
