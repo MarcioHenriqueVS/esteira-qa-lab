@@ -49,10 +49,11 @@
 
 ### Merge
 
-- Em 2026-11-29 o repositório passou a ser **público** (decisão do dono do laboratório, até tudo estar testado e validado): o GitHub não aplica rulesets em repositório privado de conta gratuita (403 verificado), e repositório público tem minutos de Actions sem cota.
-- Ruleset ativo na branch padrão ("main protegida pela esteira"): exige o check `decisao` verde vindo do GitHub Actions (integração 15368) e impede apagar ou reescrever a branch. É o bloqueio do GitHub para C9.
-- Repositório público: PR de fork roda sem segredos e com token só de leitura (a esteira não usa segredos); a primeira contribuição de terceiros exige aprovação manual para rodar. Runner próprio (self-hosted) nunca neste repositório enquanto ele for público.
-- O ruleset não confere o que só o procedimento confere (execução e tentativa certas, simulação, controles vigentes, revisão humana dos controles). Por isso o merge continua só por `esteira/bin/mesclar.sh`, que
+- Em 2026-11-29 o repositório passou a ser **público** (decisão do dono do laboratório, até tudo estar testado e validado): o GitHub não aplica rulesets em repositório privado de conta gratuita (403 verificado), e em repositório público os runners padrão hospedados pelo GitHub não consomem cota de minutos.
+- Ficaram públicos o código, o histórico e os logs do Actions (sem segredos: as credenciais do CI são efêmeras e mascaradas). Voltar a privado não recolhe forks já criados.
+- Ruleset ativo na branch padrão ("main protegida pela esteira"), sem exceções: exige PR (zero aprovações: o objetivo é só tornar o PR obrigatório), exige o check `decisao` da integração GitHub Actions (15368) com a branch atualizada em relação à base (modo estrito) e impede apagar ou reescrever a branch. O ruleset bloqueia a falha desse check; o GitHub também aceita as conclusões `skipped` e `neutral` e identifica o check pela integração, não pelo conteúdo da decisão.
+- Repositório público: PR de fork roda com token só de leitura e sem segredos (a esteira não usa segredos), e a execução de workflows de qualquer colaborador externo exige aprovação manual. Runner próprio (self-hosted) nunca neste repositório enquanto ele for público.
+- O uso de `esteira/bin/mesclar.sh` é obrigatório pelo procedimento do laboratório: ele exige `aprovado` na execução oficial e confere tentativa, simulação, controles vigentes e revisão humana dos controles, que o ruleset não confere. O script
   - escolhe a execução oficial mais recente daquele PR e daquele SHA, inclusive pendentes, e recusa se ela não terminou ou não concluiu com sucesso;
   - exige no `decisao.json` da mesma tentativa: `aprovado`, mesmo SHA, mesma execução, mesma tentativa, mesmo PR e nenhuma simulação;
   - consulta a lista de arquivos do PR num comando próprio e recusa se a consulta falhar ou se a lista vier vazia ou incompleta (diferente de `changedFiles`);
