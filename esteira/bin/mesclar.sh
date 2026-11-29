@@ -16,7 +16,13 @@ for arg in "${@:2}"; do
 done
 repo="${REPO:-$(gh repo view --json nameWithOwner -q .nameWithOwner)}"
 
-sha="$(gh pr view "$pr" --repo "$repo" --json headRefOid -q .headRefOid)"
+read -r sha destino < <(gh pr view "$pr" --repo "$repo" --json headRefOid,baseRefName \
+  -q '"\(.headRefOid) \(.baseRefName)"') || {
+  echo "Merge recusado: não foi possível consultar o PR." >&2; exit 5; }
+if [ "$destino" != "main" ]; then
+  echo "Merge recusado: o destino do PR é '$destino', não 'main'." >&2
+  exit 8
+fi
 echo "PR #$pr, head $sha"
 
 # Lista completa de arquivos do PR, consultada à parte: falha ou lista incompleta recusa.

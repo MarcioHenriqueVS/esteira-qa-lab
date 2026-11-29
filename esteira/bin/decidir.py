@@ -141,7 +141,9 @@ def _conferir_criterios(dados: dict, obrigatorios: list[str]) -> str | None:
     return None
 
 
-def _conferir_manifesto(dados: dict, caminho: Path, execucao: Execucao) -> str | None:
+def _conferir_manifesto(
+    dados: dict, caminho: Path, execucao: Execucao, versao_politica: str
+) -> str | None:
     if not caminho.is_file():
         return "manifesto ausente"
     conteudo = caminho.read_bytes()
@@ -178,8 +180,11 @@ def _conferir_manifesto(dados: dict, caminho: Path, execucao: Execucao) -> str |
         if (manifesto.get("sha_observado_api") != execucao.sha
                 or manifesto.get("sha_observado_web") != execucao.sha):
             return "aprovação sem SHAs observados iguais à candidata"
-        if manifesto.get("semente_planejada") != manifesto.get("semente_observada"):
-            return "aprovação com semente observada diferente da planejada"
+        planejada, observada = manifesto.get("semente_planejada"), manifesto.get("semente_observada")
+        if not planejada or not observada or planejada != observada:
+            return "aprovação sem semente planejada e observada, não vazias e iguais"
+        if manifesto.get("politica_versao") != versao_politica:
+            return "aprovação com manifesto de outra versão da política"
     return None
 
 
@@ -212,7 +217,7 @@ def decidir(
             erro = _conferir_criterios(dados, check["criterios_obrigatorios"])
         if dados is not None and erro is None and check.get("exige_manifesto"):
             caminho = evidencias / f"evidencia-{nome}-{execucao.run_attempt}" / "manifesto.json"
-            erro = _conferir_manifesto(dados, caminho, execucao)
+            erro = _conferir_manifesto(dados, caminho, execucao, versao)
         if erro:
             inconclusivos.append(f"{nome}: {erro}")
             linhas.append({"check": nome, "estado": "inconclusivo", "motivo": erro})

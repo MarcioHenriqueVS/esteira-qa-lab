@@ -150,24 +150,36 @@ def classificar_vitest(nome: str, dados: dict | None) -> Achado:
     return _combinar(achados, "")
 
 
+def _afirmacao_valida(item: object) -> bool:
+    return (
+        isinstance(item, dict)
+        and isinstance(item.get("id"), str)
+        and bool(item["id"])
+        and isinstance(item.get("ok"), bool)
+        and (item.get("matcher") is None or isinstance(item.get("matcher"), str))
+    )
+
+
 def _classificar_criterio(registro: dict, exigidas: list[str]) -> tuple[str, str]:
     status = registro.get("status")
     afirmacoes = registro.get("afirmacoes")
-    if not isinstance(afirmacoes, list) or not all(isinstance(a, dict) for a in afirmacoes):
-        return INCONCLUSIVO, "afirmações ausentes ou ilegíveis"
+    # Tipos e unicidade são validados antes de olhar o status: anexo inválido nunca
+    # reprova nem aprova.
+    if not isinstance(afirmacoes, list) or not all(_afirmacao_valida(a) for a in afirmacoes):
+        return INCONCLUSIVO, "afirmações ausentes, ilegíveis ou com tipo inválido"
+    contagem = Counter(a["id"] for a in afirmacoes)
+    repetidas = sorted(i for i, n in contagem.items() if n > 1)
+    if repetidas:
+        return INCONCLUSIVO, "afirmações repetidas: " + ", ".join(repetidas)
     if status == "failed":
-        reprovadas = [a for a in afirmacoes if a.get("ok") is False and a.get("matcher")]
+        reprovadas = [a for a in afirmacoes if a["ok"] is False and a.get("matcher")]
         if reprovadas:
-            ids = ", ".join(str(a.get("id")) for a in reprovadas)
+            ids = ", ".join(a["id"] for a in reprovadas)
             return REPROVADO, f"afirmação reprovada: {ids}"
         return INCONCLUSIVO, "falha sem afirmação avaliada (erro de execução)"
     if status != "passed":
         return INCONCLUSIVO, f"status '{status}'"
-    contagem = Counter(a.get("id") for a in afirmacoes)
-    repetidas = [i for i, n in contagem.items() if n > 1]
-    if repetidas:
-        return INCONCLUSIVO, "afirmações repetidas: " + ", ".join(map(str, repetidas))
-    if any(a.get("ok") is not True for a in afirmacoes):
+    if any(a["ok"] is not True for a in afirmacoes):
         return INCONCLUSIVO, "status 'passed' com afirmação não aprovada"
     faltando = [i for i in exigidas if i not in contagem]
     if faltando:

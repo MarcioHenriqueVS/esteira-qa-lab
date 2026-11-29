@@ -12,12 +12,26 @@ type Afirmacao = { id: string; ok: boolean; matcher: string | null };
 
 const PADRAO_CRITERIO = /^(C\d+):/;
 
+function afirmacaoValida(item: unknown): item is Afirmacao {
+  if (typeof item !== "object" || item === null) return false;
+  const a = item as Record<string, unknown>;
+  return (
+    typeof a.id === "string" &&
+    a.id.length > 0 &&
+    typeof a.ok === "boolean" &&
+    (a.matcher === null || typeof a.matcher === "string")
+  );
+}
+
+// Anexo ausente, ilegível, com tipo inválido ou id repetido vira null (inconclusivo).
 function lerAfirmacoes(resultado: TestResult): Afirmacao[] | null {
   const anexo = resultado.attachments.find((a) => a.name === "afirmacoes");
   if (!anexo?.body) return null;
   try {
     const dados: unknown = JSON.parse(anexo.body.toString("utf-8"));
-    return Array.isArray(dados) ? (dados as Afirmacao[]) : null;
+    if (!Array.isArray(dados) || !dados.every(afirmacaoValida)) return null;
+    const ids = dados.map((a) => a.id);
+    return new Set(ids).size === ids.length ? dados : null;
   } catch {
     return null;
   }

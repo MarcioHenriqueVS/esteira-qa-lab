@@ -127,6 +127,24 @@ class TestPlaywright(unittest.TestCase):
         )
         self.assertEqual(self.classificar(dados), "inconclusivo")
 
+    def test_afirmacao_com_id_de_tipo_invalido_e_inconclusiva(self) -> None:
+        for status in ("passed", "failed"):
+            dados = relatorio_navegador(
+                status, [{"id": ["usuario"], "ok": False, "matcher": "toHaveText"}],
+                status_execucao=status)
+            self.assertEqual(self.classificar(dados), "inconclusivo", status)
+
+    def test_afirmacao_com_ok_de_tipo_invalido_e_inconclusiva(self) -> None:
+        dados = relatorio_navegador("passed", [{"id": "usuario", "ok": "sim", "matcher": None},
+                                               afirmacao("empresa")])
+        self.assertEqual(self.classificar(dados), "inconclusivo")
+
+    def test_id_repetido_com_afirmacao_reprovada_e_inconclusivo(self) -> None:
+        dados = relatorio_navegador(
+            "failed", [afirmacao("empresa"), afirmacao("empresa", False, "toHaveText")],
+            status_execucao="failed")
+        self.assertEqual(self.classificar(dados), "inconclusivo")
+
     def test_status_final_da_execucao_diferente_de_passed_e_inconclusivo(self) -> None:
         dados = relatorio_navegador("passed", [afirmacao("usuario"), afirmacao("empresa")],
                                     status_execucao="failed")

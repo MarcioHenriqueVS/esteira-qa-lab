@@ -186,6 +186,25 @@ class TestDecisor(Base):
         self.gravar_verificacao(manifesto=manifesto)
         self.assertEqual(self.decidir().resultado, "inconclusivo")
 
+    def test_aprovacao_sem_sementes_e_inconclusiva(self) -> None:
+        self.gravar("backend", "aprovado")
+        manifesto = self.manifesto_padrao()
+        manifesto["semente_planejada"] = None
+        manifesto["semente_observada"] = None
+        self.gravar_verificacao(manifesto=manifesto)
+        decisao = self.decidir()
+        self.assertEqual(decisao.resultado, "inconclusivo")
+        self.assertIn("semente", decisao.motivo)
+
+    def test_aprovacao_com_manifesto_de_outra_versao_da_politica_e_inconclusiva(self) -> None:
+        self.gravar("backend", "aprovado")
+        manifesto = self.manifesto_padrao()
+        manifesto["politica_versao"] = "outra"
+        self.gravar_verificacao(manifesto=manifesto)
+        decisao = self.decidir()
+        self.assertEqual(decisao.resultado, "inconclusivo")
+        self.assertIn("versão da política", decisao.motivo)
+
     def test_reprovacao_aceita_valores_observados_ausentes(self) -> None:
         self.gravar("backend", "aprovado")
         manifesto = self.manifesto_padrao("reprovado", "reprovado")
