@@ -23,4 +23,5 @@
 
 ## Merge
 
-- Merge só por `esteira/bin/mesclar.sh` (decisão 0004): exige decisão `aprovado` de execução oficial do PR para o SHA atual.
+- Merge só por `esteira/bin/mesclar.sh` (decisão 0004): exige decisão `aprovado` da execução oficial mais recente do PR para o SHA atual.
+- PR que altera controles da esteira (lista na decisão 0004) exige `--controles-revisados=<sha>`, que representa revisão humana explícita: nunca passe essa flag sem a revisão ter acontecido.

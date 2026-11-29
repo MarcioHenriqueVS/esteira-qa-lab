@@ -1,6 +1,6 @@
 # M0 — Esteira mínima
 
-> Contrato de entrada da fatia M0. Revisão 1 (2026-11-29). Fica no repositório até o time LAB existir no Linear; então vira o bloco de aceite do card.
+> Contrato de entrada da fatia M0. Revisão 2 (2026-11-29), após a primeira revisão de implementação: C1 com prazo explícito, C6 exigido por evidência estruturada, C9 cobrindo evidência malformada e de outra tentativa, C10 separando semente planejada e observada. Fica no repositório até o time LAB existir no Linear; então vira o bloco de aceite do card.
 
 ## Objetivo
 
@@ -23,16 +23,16 @@ A esteira roda de ponta a ponta sobre o app: candidata identificada, ambiente ef
 
 | # | Dado | Ação | Esperado |
 |---|---|---|---|
-| C1 | API em execução e banco acessível | `GET /api/health` | 200 com banco ok. Com a API de pé, se o banco ficar inacessível, 503 em poucos segundos. Banco indisponível antes de a API subir é falta de prontidão (C9). |
+| C1 | API em execução e banco acessível | `GET /api/health` | 200 com banco ok. Com a API de pé, banco que recusa, que aceita a conexão e não responde, ou checagem que demora a concluir: 503 em até 5 s, sem acumular checagens pendentes. Banco indisponível antes de a API subir é falta de prontidão (C9). |
 | C2 | Build com `BUILD_SHA=X` | `GET /api/version` | `sha = X` |
 | C3 | Usuário semeado | Login com senha certa | 200 e token. Senha errada e usuário inexistente devolvem o mesmo status (401) e o mesmo corpo. Senha acima de 72 bytes devolve 422, sem ecoar o valor. |
 | C4 | Token emitido para usuário da empresa A (testado nas duas empresas) | `GET /api/me` | Usuário, empresa A e perfil. Sem token, token adulterado, expirado, sem `exp` ou com empresa trocada: 401. |
 | C5 | Banco semeado | Semear de novo | Mesmos IDs, vínculos, perfis e contagens; nenhum registro duplicado; hashes não regravados. |
-| C6 | Ambiente da candidata no ar | Login válido no navegador | Tela inicial com usuário, empresa e perfil certos; rodapé com o SHA curto, e o SHA completo do build do front igual ao da candidata. |
+| C6 | Ambiente da candidata no ar | Login válido no navegador | Tela inicial com usuário, empresa e perfil certos; rodapé com o SHA curto, e o SHA completo do build do front igual ao da candidata. A aprovação exige evidência estruturada de que C6 executou e passou. |
 | C7 | Candidata correta | Execução da esteira | Decisão `aprovado`. |
-| C8 | Falha executada (asserção reprovada) | Execução da esteira | Decisão `reprovado`. |
-| C9 | Versão servida diferente da candidata, ambiente sem prontidão no prazo da política, ou evidência obrigatória ausente ou inválida | Execução da esteira | Decisão `inconclusivo`: check `decisao` vermelho com motivo explícito. |
-| C10 | Qualquer execução da verificação que consiga finalizar | Fim da execução | Manifesto com SHA esperado, SHAs observados, versão da política, semente dos dados e motivo; captura da tela inicial quando disponível. Sem trace bruto. |
+| C8 | Falha de asserção comprovada (afirmação avaliada e não aprovada, ou `AssertionError` na execução do teste) ou falha de lint, typecheck ou build | Execução da esteira | Decisão `reprovado`. |
+| C9 | Versão servida diferente da candidata; ambiente sem prontidão no prazo da política; teste pulado, interrompido ou com erro que não é asserção; evidência obrigatória ausente, malformada, de outro job, de outra versão ou de outra tentativa; manifesto ausente ou divergente | Execução da esteira | Decisão `inconclusivo`: check `decisao` vermelho com motivo explícito. |
+| C10 | Qualquer execução da verificação que consiga finalizar | Fim da execução | Manifesto vinculado ao resultado por hash, com SHA esperado, execução e tentativa, SHAs observados, versão da política, semente planejada e observada, resultado por critério e motivo; captura da tela inicial quando disponível. Sem trace nem log bruto. |
 
 ## Invariantes
 
@@ -46,6 +46,7 @@ Baixo: infraestrutura do laboratório.
 
 ## Como C8 e C9 são provados
 
-- Testes unitários do decisor cobrem a tabela de decisão.
+- Testes unitários do decisor e do classificador cobrem a tabela de decisão, inclusive evidência malformada, de outra tentativa e manifesto divergente.
+- O plugin do pytest e os reporters do Vitest e do Playwright foram exercitados com testes descartáveis: asserção → reprovado; erro de outro tipo, setup quebrado ou erro de navegação → inconclusivo.
 - Depois do merge, disparos manuais da esteira com `simular` = `falha`, `versao-errada` e `ambiente-fora` provam o encadeamento real. São marcados como simulação e não autorizam merge.
 - O GitHub não aplica rulesets em repositório privado de conta gratuita (resposta 403 verificada em 2026-11-29). Por isso C9 exige check vermelho com motivo; o bloqueio pelo GitHub depende de decisão sobre o plano. Até lá vale a regra da decisão 0004: merge só pelo comando que confere a decisão.

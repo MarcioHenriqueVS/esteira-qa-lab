@@ -5,12 +5,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .config import config
-from .db import engine, sessao
+from .db import sessao
 from .models import Empresa, Usuario
+from .saude import banco_saudavel
 from .security import MAX_SENHA_BYTES, TokenInvalido, conferir_senha, emitir_token, ler_token
 from .seed import SEMENTE_DADOS
 
@@ -36,13 +37,11 @@ async def erro_de_validacao(_: Request, erro: RequestValidationError) -> JSONRes
 
 
 @api.get("/health")
-def health(response: Response) -> dict[str, str]:
-    try:
-        with engine().connect() as conexao:
-            conexao.execute(text("select 1"))
-    except Exception:
+async def health(response: Response) -> dict[str, str]:
+    saudavel, motivo = await banco_saudavel()
+    if not saudavel:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
-        return {"status": "indisponivel", "banco": "inacessivel"}
+        return {"status": "indisponivel", "banco": motivo}
     return {"status": "ok", "banco": "ok"}
 
 

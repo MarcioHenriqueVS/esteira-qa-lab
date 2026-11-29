@@ -1,5 +1,6 @@
 import react from "@vitejs/plugin-react";
-import { defineConfig, type Plugin } from "vite";
+import type { Plugin } from "vite";
+import { defineConfig } from "vitest/config";
 
 const buildSha = process.env.VITE_BUILD_SHA ?? "local";
 
@@ -22,5 +23,8 @@ export default defineConfig({
   plugins: [react(), versaoDoBuild()],
   server: {
     proxy: { "/api": "http://127.0.0.1:41000" },
+  },
+  test: {
+    reporters: ["default", "./vitest-resultado.ts"],
   },
 });

@@ -1,7 +1,8 @@
 # Política de avanço do laboratório (decisão 0004).
-# Mudança aqui muda o comportamento da esteira: justificar no commit.
+# Mudança aqui muda o comportamento da esteira: justificar no commit e passar pela
+# revisão explícita de controles no merge.
 
-versao = "2026-11-29.1"
+versao = "2026-11-29.2"
 
 # Prazo para o ambiente da candidata ficar pronto (abaixo do timeout do job).
 prazo_prontidao_segundos = 150
@@ -17,3 +18,5 @@ obrigatorio = true
 [[checks]]
 nome = "verificacao"
 obrigatorio = true
+criterios_obrigatorios = ["C6"]
+exige_manifesto = true
