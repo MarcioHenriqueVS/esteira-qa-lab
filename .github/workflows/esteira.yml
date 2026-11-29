@@ -414,12 +414,14 @@ jobs:
           pattern: resultado-*-${{ github.run_attempt }}
           path: resultados
           merge-multiple: true
-      - name: Baixar evidências desta tentativa
+      # Por nome exato e pasta explícita: com padrão, um único artefato é extraído
+      # direto na pasta, sem subpasta (comportamento observado no download-artifact v8).
+      - name: Baixar a evidência da verificação desta tentativa
         continue-on-error: true
         uses: actions/download-artifact@v8
         with:
-          pattern: evidencia-*-${{ github.run_attempt }}
-          path: evidencias
+          name: evidencia-verificacao-${{ github.run_attempt }}
+          path: evidencias/evidencia-verificacao-${{ github.run_attempt }}
       - name: Decidir
         run: |
           if [ -f vigente/esteira/bin/decidir.py ] && [ -f vigente/esteira/politicas/avanco.toml ]; then
