@@ -49,4 +49,4 @@ Baixo: infraestrutura do laboratório.
 - Testes unitários do decisor e do classificador cobrem a tabela de decisão, inclusive evidência malformada, de outra tentativa e manifesto divergente.
 - O plugin do pytest e os reporters do Vitest e do Playwright foram exercitados com testes descartáveis: asserção → reprovado; erro de outro tipo, setup quebrado ou erro de navegação → inconclusivo.
 - Depois do merge, disparos manuais da esteira com `simular` = `falha`, `versao-errada` e `ambiente-fora` provam o encadeamento real. São marcados como simulação e não autorizam merge.
-- O GitHub não aplica rulesets em repositório privado de conta gratuita (resposta 403 verificada em 2026-11-29). Por isso C9 exige check vermelho com motivo; o bloqueio pelo GitHub depende de decisão sobre o plano. Até lá vale a regra da decisão 0004: merge só pelo comando que confere a decisão.
+- C9 exige check `decisao` vermelho com motivo. Com o repositório público (desde 2026-11-29), um ruleset na branch padrão exige esse check verde para o merge; além dele, vale a regra da decisão 0004: merge só pelo comando que confere a decisão.

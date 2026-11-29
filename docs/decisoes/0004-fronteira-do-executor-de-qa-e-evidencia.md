@@ -49,8 +49,10 @@
 
 ### Merge
 
-- O GitHub não aplica rulesets nem proteção de branch em repositório privado de conta gratuita (403 verificado em 2026-11-29). O bloqueio pelo GitHub depende de decisão sobre o plano.
-- Até lá, regra do laboratório: merge só por `esteira/bin/mesclar.sh`, que
+- Em 2026-11-29 o repositório passou a ser **público** (decisão do dono do laboratório, até tudo estar testado e validado): o GitHub não aplica rulesets em repositório privado de conta gratuita (403 verificado), e repositório público tem minutos de Actions sem cota.
+- Ruleset ativo na branch padrão ("main protegida pela esteira"): exige o check `decisao` verde vindo do GitHub Actions (integração 15368) e impede apagar ou reescrever a branch. É o bloqueio do GitHub para C9.
+- Repositório público: PR de fork roda sem segredos e com token só de leitura (a esteira não usa segredos); a primeira contribuição de terceiros exige aprovação manual para rodar. Runner próprio (self-hosted) nunca neste repositório enquanto ele for público.
+- O ruleset não confere o que só o procedimento confere (execução e tentativa certas, simulação, controles vigentes, revisão humana dos controles). Por isso o merge continua só por `esteira/bin/mesclar.sh`, que
   - escolhe a execução oficial mais recente daquele PR e daquele SHA, inclusive pendentes, e recusa se ela não terminou ou não concluiu com sucesso;
   - exige no `decisao.json` da mesma tentativa: `aprovado`, mesmo SHA, mesma execução, mesma tentativa, mesmo PR e nenhuma simulação;
   - consulta a lista de arquivos do PR num comando próprio e recusa se a consulta falhar ou se a lista vier vazia ou incompleta (diferente de `changedFiles`);
