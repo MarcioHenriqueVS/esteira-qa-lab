@@ -23,12 +23,12 @@ A esteira roda de ponta a ponta sobre o app: candidata identificada, ambiente ef
 
 | # | Dado | Ação | Esperado |
 |---|---|---|---|
-| C1 | API em execução e banco acessível | `GET /api/health` | 200 com banco ok. Com a API de pé, banco que recusa, que aceita a conexão e não responde, ou checagem que demora a concluir: 503 em até 5 s, sem acumular checagens pendentes. Banco indisponível antes de a API subir é falta de prontidão (C9). |
+| C1 | API em execução e banco acessível | `GET /api/health` | 200 com banco ok. Com a API de pé, banco que recusa, que aceita a conexão e não responde, ou checagem que demora a concluir: 503 em até 5 s, sem acumular checagens pendentes. Chamadas simultâneas com o banco saudável compartilham a mesma checagem e recebem 200. Banco indisponível antes de a API subir é falta de prontidão (C9). |
 | C2 | Build com `BUILD_SHA=X` | `GET /api/version` | `sha = X` |
 | C3 | Usuário semeado | Login com senha certa | 200 e token. Senha errada e usuário inexistente devolvem o mesmo status (401) e o mesmo corpo. Senha acima de 72 bytes devolve 422, sem ecoar o valor. |
 | C4 | Token emitido para usuário da empresa A (testado nas duas empresas) | `GET /api/me` | Usuário, empresa A e perfil. Sem token, token adulterado, expirado, sem `exp` ou com empresa trocada: 401. |
 | C5 | Banco semeado | Semear de novo | Mesmos IDs, vínculos, perfis e contagens; nenhum registro duplicado; hashes não regravados. |
-| C6 | Ambiente da candidata no ar | Login válido no navegador | Tela inicial com usuário, empresa e perfil certos; rodapé com o SHA curto, e o SHA completo do build do front igual ao da candidata. A aprovação exige evidência estruturada de que C6 executou e passou. |
+| C6 | Ambiente da candidata no ar | Login válido no navegador | Tela inicial com usuário, empresa e perfil certos; rodapé com o SHA curto, e o SHA completo do build do front igual ao da candidata. A aprovação exige evidência estruturada de que C6 executou e passou, com evidência positiva de cada afirmação: usuário, empresa, perfil, SHA completo e SHA curto. |
 | C7 | Candidata correta | Execução da esteira | Decisão `aprovado`. |
 | C8 | Falha de asserção comprovada (afirmação avaliada e não aprovada, ou `AssertionError` na execução do teste) ou falha de lint, typecheck ou build | Execução da esteira | Decisão `reprovado`. |
 | C9 | Versão servida diferente da candidata; ambiente sem prontidão no prazo da política; teste pulado, interrompido ou com erro que não é asserção; evidência obrigatória ausente, malformada, de outro job, de outra versão ou de outra tentativa; manifesto ausente ou divergente | Execução da esteira | Decisão `inconclusivo`: check `decisao` vermelho com motivo explícito. |

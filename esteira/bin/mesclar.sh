@@ -19,10 +19,21 @@ repo="${REPO:-$(gh repo view --json nameWithOwner -q .nameWithOwner)}"
 sha="$(gh pr view "$pr" --repo "$repo" --json headRefOid -q .headRefOid)"
 echo "PR #$pr, head $sha"
 
+# Lista completa de arquivos do PR, consultada à parte: falha ou lista incompleta recusa.
+arquivos_json="$(gh pr view "$pr" --repo "$repo" --json files,changedFiles)" || {
+  echo "Merge recusado: não foi possível consultar os arquivos do PR." >&2; exit 5; }
+arquivos="$(echo "$arquivos_json" | python3 -c '
+import json, sys
+dados = json.load(sys.stdin)
+caminhos = [f["path"] for f in dados.get("files") or []]
+if not caminhos or len(caminhos) != dados.get("changedFiles"):
+    sys.exit(1)
+print("\n".join(caminhos))
+')" || { echo "Merge recusado: lista de arquivos do PR vazia ou incompleta." >&2; exit 5; }
+
 # Arquivos de controle: executam os checks obrigatórios, produzem evidência ou decidem.
-controles="$(gh pr view "$pr" --repo "$repo" --json files -q '.files[].path' | grep -E \
-  '^(\.github/workflows/|esteira/|e2e/|docker-compose\.yml$|app/backend/pyproject\.toml$|app/backend/tests/conftest\.py$|app/frontend/package\.json$|app/frontend/vite\.config\.ts$|app/frontend/vitest-resultado\.ts$)' \
-  || true)"
+padrao='^(\.github/workflows/|esteira/|e2e/|docker-compose\.yml$|app/backend/pyproject\.toml$|app/backend/tests/conftest\.py$|app/frontend/package\.json$|app/frontend/vite\.config\.ts$|app/frontend/vitest-resultado\.ts$)'
+controles="$(printf '%s\n' "$arquivos" | grep -E "$padrao" || true)"
 if [ -n "$controles" ]; then
   echo "O PR altera arquivos de controle da esteira:"
   printf '  %s\n' $controles
@@ -61,6 +72,32 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 gh run download "$selecionada" --repo "$repo" --name "decisao-$tentativa" --dir "$tmp"
+
+base_usada="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("base_sha") or "")' "$tmp/decisao.json")"
+if [ -z "$base_usada" ]; then
+  echo "Merge recusado: a decisão não registra a base usada." >&2
+  exit 3
+fi
+
+# Os controles da main atual precisam ser os mesmos da base usada na decisão.
+# Pasta ausente nos dois commits conta como igual; presente em só um, ou commit que não
+# pode ser consultado, recusa. Se mudaram, é preciso uma execução nova do PR sobre a base
+# atual (repetir a execução antiga preserva a base antiga).
+git fetch --quiet origin main
+main_atual="$(git rev-parse --verify "origin/main^{commit}")" || {
+  echo "Merge recusado: não foi possível consultar a main." >&2; exit 6; }
+git cat-file -e "$base_usada^{commit}" 2>/dev/null || git fetch --quiet origin "$base_usada" || {
+  echo "Merge recusado: não foi possível consultar a base usada ($base_usada)." >&2; exit 6; }
+for pasta in esteira .github/workflows; do
+  arvore_base="$(git rev-parse --verify --quiet "$base_usada:$pasta" || echo ausente)"
+  arvore_main="$(git rev-parse --verify --quiet "$main_atual:$pasta" || echo ausente)"
+  if [ "$arvore_base" != "$arvore_main" ]; then
+    echo "Merge recusado: os controles em '$pasta' mudaram na main desde a base usada" \
+         "($base_usada → $main_atual). Rode uma execução nova do PR sobre a base atual." >&2
+    exit 7
+  fi
+done
+echo "Controles da main iguais aos da base usada ($base_usada)."
 
 python3 - "$tmp/decisao.json" "$sha" "$selecionada" "$tentativa" "$pr" <<'PY'
 import json

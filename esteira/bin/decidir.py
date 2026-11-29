@@ -27,6 +27,7 @@ class Execucao:
     run_id: str
     run_attempt: str
     pr: str | None = None
+    base_sha: str | None = None
 
 
 @dataclass
@@ -37,6 +38,7 @@ class Decisao:
     run_id: str
     run_attempt: str
     pr: str | None
+    base_sha: str | None
     politica_versao: str | None
     simulacao: str | None = None
     checks: list[dict[str, str]] = field(default_factory=list)
@@ -67,6 +69,14 @@ def carregar_politica(caminho: Path) -> dict:
             raise ValueError(f"check '{nome}': 'criterios_obrigatorios' precisa ser lista de texto")
         if not isinstance(check.get("exige_manifesto", False), bool):
             raise ValueError(f"check '{nome}': 'exige_manifesto' precisa ser booleano")
+        afirmacoes = check.get("afirmacoes_obrigatorias", {})
+        if not isinstance(afirmacoes, dict) or not all(
+            isinstance(k, str) and isinstance(v, list) and v and all(isinstance(i, str) for i in v)
+            for k, v in afirmacoes.items()
+        ):
+            raise ValueError(
+                f"check '{nome}': 'afirmacoes_obrigatorias' precisa mapear critério → lista de texto"
+            )
     if not any(c["obrigatorio"] for c in checks):
         raise ValueError("nenhum check obrigatório: a política aprovaria sem evidência")
     return dados
@@ -101,11 +111,26 @@ def _validar_resultado(dados: dict, nome: str, execucao: Execucao) -> str | None
     return None
 
 
-def _conferir_criterios(dados: dict, obrigatorios: list[str]) -> str | None:
-    criterios = dados.get("criterios")
+def _indexar_criterios(criterios: object) -> tuple[dict[str, dict] | None, str | None]:
     if not isinstance(criterios, list):
-        return "resultado sem critérios"
-    por_id = {c.get("criterio"): c for c in criterios if isinstance(c, dict)}
+        return None, "critérios ausentes ou em formato inválido"
+    por_id: dict[str, dict] = {}
+    for item in criterios:
+        if not isinstance(item, dict):
+            return None, "critério em formato inválido"
+        identificador, estado = item.get("criterio"), item.get("estado")
+        if not isinstance(identificador, str) or not isinstance(estado, str):
+            return None, "critério com identificador ou estado inválido"
+        if identificador in por_id:
+            return None, f"critério repetido: {identificador}"
+        por_id[identificador] = item
+    return por_id, None
+
+
+def _conferir_criterios(dados: dict, obrigatorios: list[str]) -> str | None:
+    por_id, erro = _indexar_criterios(dados.get("criterios"))
+    if erro or por_id is None:
+        return f"resultado com {erro}"
     faltando = [c for c in obrigatorios if c not in por_id]
     if faltando:
         return "critério obrigatório sem evidência: " + ", ".join(faltando)
@@ -128,14 +153,33 @@ def _conferir_manifesto(dados: dict, caminho: Path, execucao: Execucao) -> str |
         return "manifesto ilegível"
     if not isinstance(manifesto, dict):
         return "manifesto em formato inválido"
-    if manifesto.get("sha_esperado") != execucao.sha:
+    obrigatorios_texto = ("sha_esperado", "run_id", "run_attempt", "estado", "motivo",
+                          "simulacao")
+    if any(not isinstance(manifesto.get(c), str) for c in obrigatorios_texto):
+        return "manifesto sem campos obrigatórios"
+    opcionais_texto = ("sha_observado_api", "sha_observado_web", "semente_planejada",
+                       "semente_observada", "politica_versao")
+    if any(manifesto.get(c) is not None and not isinstance(manifesto.get(c), str)
+           for c in opcionais_texto):
+        return "manifesto com campo de tipo inválido"
+    if manifesto["sha_esperado"] != execucao.sha:
         return "manifesto de outra versão"
-    if str(manifesto.get("run_id")) != execucao.run_id or str(
-        manifesto.get("run_attempt")
-    ) != execucao.run_attempt:
+    if manifesto["run_id"] != execucao.run_id or manifesto["run_attempt"] != execucao.run_attempt:
         return "manifesto de outra execução ou tentativa"
-    if manifesto.get("estado") != dados["estado"]:
+    if manifesto["estado"] != dados["estado"]:
         return "manifesto e resultado divergem no estado"
+    criterios_manifesto, erro = _indexar_criterios(manifesto.get("criterios"))
+    if erro or criterios_manifesto is None:
+        return f"manifesto com {erro}"
+    criterios_resultado, _ = _indexar_criterios(dados.get("criterios"))
+    if criterios_manifesto != criterios_resultado:
+        return "manifesto e resultado divergem nos critérios"
+    if dados["estado"] == "aprovado":
+        if (manifesto.get("sha_observado_api") != execucao.sha
+                or manifesto.get("sha_observado_web") != execucao.sha):
+            return "aprovação sem SHAs observados iguais à candidata"
+        if manifesto.get("semente_planejada") != manifesto.get("semente_observada"):
+            return "aprovação com semente observada diferente da planejada"
     return None
 
 
@@ -144,7 +188,7 @@ def decidir(
 ) -> Decisao:
     def decisao(resultado: str, motivo: str, versao: str | None, checks=None) -> Decisao:
         return Decisao(resultado, motivo, execucao.sha, execucao.run_id, execucao.run_attempt,
-                       execucao.pr, versao, checks=checks or [])
+                       execucao.pr, execucao.base_sha, versao, checks=checks or [])
 
     if isinstance(politica, Exception):
         return decisao("inconclusivo", f"política inválida: {politica}", None)
@@ -198,7 +242,8 @@ def em_markdown(decisao: Decisao, origem_politica: str) -> str:
     linhas += [
         f"- **Candidata:** `{decisao.sha}`",
         f"- **Execução:** `{decisao.run_id}`, tentativa `{decisao.run_attempt}`"
-        + (f", PR #{decisao.pr}" if decisao.pr else ""),
+        + (f", PR #{decisao.pr}" if decisao.pr else "")
+        + (f", base `{decisao.base_sha[:12]}`" if decisao.base_sha else ""),
         f"- **Política:** `{decisao.politica_versao}` ({origem_politica})",
         f"- **Motivo:** {decisao.motivo}",
         "",
@@ -218,6 +263,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--run-attempt", required=True)
     parser.add_argument("--pr", default="")
+    parser.add_argument("--base", default="")
     parser.add_argument("--saida", required=True, type=Path)
     parser.add_argument("--simulacao", default="")
     parser.add_argument("--origem-politica", default="base")
@@ -227,7 +273,8 @@ def main(argv: list[str] | None = None) -> int:
         politica: dict | Exception = carregar_politica(args.politica)
     except (OSError, ValueError, tomllib.TOMLDecodeError) as erro:
         politica = erro
-    execucao = Execucao(args.sha, args.run_id, args.run_attempt, args.pr or None)
+    execucao = Execucao(args.sha, args.run_id, args.run_attempt, args.pr or None,
+                        args.base or None)
     decisao = decidir(politica, args.resultados, args.evidencias, execucao)
     decisao.simulacao = args.simulacao if args.simulacao not in ("", "nenhuma") else None
 

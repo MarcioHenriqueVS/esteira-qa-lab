@@ -22,7 +22,10 @@
 
 - A política vive em `esteira/politicas/avanco.toml`, lida com a biblioteca padrão. Política inválida, sem check obrigatório ou com campos mal formados → inconclusivo.
 - Cada job obrigatório publica `resultado-<job>.json`. O decisor roda sempre e aplica: identidade das evidências (job, SHA, execução, tentativa); falha obrigatória comprovada → `reprovado`; evidência ausente, inválida ou de outra versão ou tentativa → `inconclusivo`; tudo passou → `aprovado`. Só `aprovado` deixa o check verde.
-- Checks podem exigir `criterios_obrigatorios` (a aprovação exige cada um com estado `passou`) e `exige_manifesto` (o manifesto precisa existir e bater, por hash, SHA, execução e estado, com o resultado).
+- Checks podem exigir `criterios_obrigatorios` (a aprovação exige cada um com estado `passou`), `afirmacoes_obrigatorias` por critério (o critério só passa com registro único e evidência positiva de cada afirmação listada) e `exige_manifesto`.
+- O manifesto precisa existir, bater por hash com o resultado e ter os campos obrigatórios com os tipos certos; SHA, execução, tentativa, estado e critérios iguais aos do resultado. Para aprovação, os SHAs observados (API e front) precisam ser iguais à candidata e a semente observada igual à planejada; valores observados só podem faltar quando não é aprovação.
+- Critérios com identificador ou estado de tipo inválido, ou repetidos, tornam a evidência inválida (inconclusivo), sem derrubar o decisor.
+- A decisão registra a base usada (`base_sha`).
 
 ### Classificação por evidência estruturada
 
@@ -31,11 +34,12 @@
 - pytest: um plugin versionado (`esteira/bin/pytest_resultado.py`) grava, por teste, fase, desfecho e tipo da exceção. `AssertionError` na fase de execução → reprovado; erro de outro tipo, falha no setup, teste pulado, zero testes, erro de coleta ou execução interrompida → inconclusivo.
 - Vitest: um reporter grava estado e nome do erro. `AssertionError` → reprovado; qualquer outra coisa → inconclusivo.
 - Playwright: o teste registra cada afirmação (identificador, se passou e o matcher avaliado). Critério obrigatório só é reprovado com afirmação avaliada e não aprovada; falha sem matcher (navegador fechado, navegação, setup), teste pulado, interrompido ou ausente → inconclusivo.
+- Estado final do runner: comando de teste que não termina em sucesso, código de saída do pytest diferente de zero, erro global do Vitest ou status final da execução do Playwright diferente de `passed`, sem asserção comprovadamente reprovada → inconclusivo.
 - Falha comprovada prevalece sobre falta de evidência.
 
 ### Evidência e credenciais
 
-- Sem trace bruto (pode conter senha e token) e sem log bruto, nem em artefato nem no console. Em falha, a verificação publica `diagnostico.json` só com serviço, estado, código de saída e saúde.
+- Sem trace bruto (pode conter senha e token) e sem log bruto, nem em artefato nem no console. Em falha, a verificação publica `diagnostico.json` só com serviço, estado, código de saída e saúde. No CI, o Playwright escreve no console só critério, status e ids das afirmações; o diagnóstico detalhado fica para execução local.
 - A verificação publica o manifesto (SHA esperado, execução e tentativa, SHAs observados, versão da política, semente planejada e observada, resultado por critério, motivo), vinculado ao resultado pelo hash, e a captura da tela inicial.
 - No CI, senha de semeadura e segredo do JWT são gerados a cada execução e mascarados antes de qualquer uso. Os coletores de resultado não gravam mensagens, tracebacks nem valores digitados.
 
@@ -49,5 +53,7 @@
 - Até lá, regra do laboratório: merge só por `esteira/bin/mesclar.sh`, que
   - escolhe a execução oficial mais recente daquele PR e daquele SHA, inclusive pendentes, e recusa se ela não terminou ou não concluiu com sucesso;
   - exige no `decisao.json` da mesma tentativa: `aprovado`, mesmo SHA, mesma execução, mesma tentativa, mesmo PR e nenhuma simulação;
+  - consulta a lista de arquivos do PR num comando próprio e recusa se a consulta falhar ou se a lista vier vazia ou incompleta (diferente de `changedFiles`);
   - recusa PR que altera controles sem `--controles-revisados=<sha do head>`, que representa revisão humana explícita daquele SHA;
+  - exige que as árvores git de `esteira/` e `.github/workflows/` na `main` atual sejam idênticas às da base usada na decisão (pasta ausente nos dois commits conta como igual; presente em só um, ou commit inconsultável, recusa). Se os controles mudaram, é preciso uma execução nova do PR sobre a base atual: repetir a execução antiga preserva a base antiga;
   - mescla com `--match-head-commit`, então novo push exige nova aprovação.

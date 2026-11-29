@@ -49,11 +49,12 @@ def test_c1_banco_que_aceita_e_nao_responde_da_503_no_prazo(
     monkeypatch.setenv(
         "LAB_DATABASE_URL", f"postgresql+psycopg://lab:lab@127.0.0.1:{porta_que_nunca_responde}/lab"
     )
-    inicio = time.monotonic()
     with TestClient(app) as cliente:
+        inicio = time.monotonic()
         resposta = cliente.get("/api/health")
+        decorrido = time.monotonic() - inicio
     assert resposta.status_code == 503
-    assert time.monotonic() - inicio < 10
+    assert decorrido < 5, f"passou do limite do aceite ({decorrido:.1f}s)"
 
 
 def test_c1_checagem_lenta_responde_no_prazo_e_nao_acumula(
@@ -84,4 +85,24 @@ def test_c1_checagem_lenta_responde_no_prazo_e_nao_acumula(
     assert decorrido < 2.5, f"a resposta esperou a limpeza ({decorrido:.1f}s)"
     assert segunda.status_code == 503
     assert segunda.json()["banco"] == "checagem anterior ainda pendente"
+    assert chamadas == 1
+
+
+def test_c1_chamadas_concorrentes_compartilham_a_checagem_saudavel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chamadas = 0
+
+    async def checagem_saudavel_e_lenta() -> None:
+        nonlocal chamadas
+        chamadas += 1
+        await asyncio.sleep(0.5)
+
+    monkeypatch.setattr(saude, "checar_banco", checagem_saudavel_e_lenta)
+
+    async def duas_ao_mesmo_tempo() -> list[tuple[bool, str]]:
+        return list(await asyncio.gather(saude.banco_saudavel(), saude.banco_saudavel()))
+
+    resultados = asyncio.run(duas_ao_mesmo_tempo())
+    assert resultados == [(True, "ok"), (True, "ok")]
     assert chamadas == 1

@@ -42,17 +42,25 @@ class Base(unittest.TestCase):
         (self.resultados / f"resultado-{nome}.json").write_text(json.dumps(conteudo))
         return conteudo
 
+    def manifesto_padrao(self, estado: str = "aprovado", criterio: str = "passou") -> dict:
+        return {"sha_esperado": SHA, "run_id": "100", "run_attempt": "1", "estado": estado,
+                "motivo": "m", "simulacao": "nenhuma", "sha_observado_api": SHA,
+                "sha_observado_web": SHA, "semente_planejada": "m0-v1",
+                "semente_observada": "m0-v1", "politica_versao": "teste",
+                "criterios": [{"criterio": "C6", "estado": criterio}]}
+
     def gravar_verificacao(self, estado: str = "aprovado", criterio: str = "passou",
-                           manifesto: dict | None = None, hash_errado: bool = False) -> None:
-        manifesto = manifesto or {"sha_esperado": SHA, "run_id": "100", "run_attempt": "1",
-                                  "estado": estado}
+                           manifesto: dict | None = None, hash_errado: bool = False,
+                           criterios_resultado: object = None) -> None:
+        manifesto = manifesto or self.manifesto_padrao(estado, criterio)
         pasta = self.evidencias / "evidencia-verificacao-1"
         pasta.mkdir(exist_ok=True)
         conteudo = json.dumps(manifesto).encode()
         (pasta / "manifesto.json").write_bytes(conteudo)
         digest = "0" * 64 if hash_errado else hashlib.sha256(conteudo).hexdigest()
-        self.gravar("verificacao", estado, manifesto_sha256=digest,
-                    criterios=[{"criterio": "C6", "estado": criterio}])
+        criterios = (criterios_resultado if criterios_resultado is not None
+                     else [{"criterio": "C6", "estado": criterio}])
+        self.gravar("verificacao", estado, manifesto_sha256=digest, criterios=criterios)
 
     def decidir(self, politica=POLITICA, execucao=EXECUCAO) -> decidir.Decisao:
         return decidir.decidir(politica, self.resultados, self.evidencias, execucao)
@@ -150,9 +158,67 @@ class TestDecisor(Base):
 
     def test_manifesto_de_outra_tentativa_e_inconclusivo(self) -> None:
         self.gravar("backend", "aprovado")
-        self.gravar_verificacao(manifesto={"sha_esperado": SHA, "run_id": "100",
-                                           "run_attempt": "2", "estado": "aprovado"})
+        manifesto = self.manifesto_padrao()
+        manifesto["run_attempt"] = "2"
+        self.gravar_verificacao(manifesto=manifesto)
         self.assertEqual(self.decidir().resultado, "inconclusivo")
+
+    def test_manifesto_sem_campos_obrigatorios_e_inconclusivo(self) -> None:
+        self.gravar("backend", "aprovado")
+        manifesto = self.manifesto_padrao()
+        del manifesto["motivo"]
+        self.gravar_verificacao(manifesto=manifesto)
+        self.assertEqual(self.decidir().resultado, "inconclusivo")
+
+    def test_aprovacao_sem_shas_observados_e_inconclusiva(self) -> None:
+        self.gravar("backend", "aprovado")
+        manifesto = self.manifesto_padrao()
+        manifesto["sha_observado_web"] = None
+        self.gravar_verificacao(manifesto=manifesto)
+        decisao = self.decidir()
+        self.assertEqual(decisao.resultado, "inconclusivo")
+        self.assertIn("SHAs observados", decisao.motivo)
+
+    def test_aprovacao_com_semente_diferente_e_inconclusiva(self) -> None:
+        self.gravar("backend", "aprovado")
+        manifesto = self.manifesto_padrao()
+        manifesto["semente_observada"] = "outra"
+        self.gravar_verificacao(manifesto=manifesto)
+        self.assertEqual(self.decidir().resultado, "inconclusivo")
+
+    def test_reprovacao_aceita_valores_observados_ausentes(self) -> None:
+        self.gravar("backend", "aprovado")
+        manifesto = self.manifesto_padrao("reprovado", "reprovado")
+        manifesto["sha_observado_api"] = None
+        manifesto["semente_observada"] = None
+        self.gravar_verificacao("reprovado", "reprovado", manifesto=manifesto)
+        self.assertEqual(self.decidir().resultado, "reprovado")
+
+    def test_criterios_do_manifesto_divergentes_sao_inconclusivos(self) -> None:
+        self.gravar("backend", "aprovado")
+        manifesto = self.manifesto_padrao()
+        manifesto["criterios"] = [{"criterio": "C6", "estado": "inconclusivo"}]
+        self.gravar_verificacao(manifesto=manifesto)
+        self.assertEqual(self.decidir().resultado, "inconclusivo")
+
+    def test_criterio_com_identificador_de_tipo_invalido_nao_derruba_o_decisor(self) -> None:
+        self.gravar("backend", "aprovado")
+        self.gravar_verificacao(criterios_resultado=[{"criterio": ["C6"], "estado": "passou"}])
+        decisao = self.decidir()
+        self.assertEqual(decisao.resultado, "inconclusivo")
+
+    def test_criterio_repetido_e_inconclusivo(self) -> None:
+        self.gravar("backend", "aprovado")
+        self.gravar_verificacao(criterios_resultado=[{"criterio": "C6", "estado": "passou"},
+                                                     {"criterio": "C6", "estado": "passou"}])
+        self.assertEqual(self.decidir().resultado, "inconclusivo")
+
+    def test_decisao_registra_a_base(self) -> None:
+        self.gravar("backend", "aprovado")
+        self.gravar_verificacao()
+        execucao = decidir.Execucao(sha=SHA, run_id="100", run_attempt="1", pr="1",
+                                    base_sha=OUTRO_SHA)
+        self.assertEqual(self.decidir(execucao=execucao).base_sha, OUTRO_SHA)
 
     def test_check_nao_obrigatorio_e_ignorado(self) -> None:
         self.gravar("backend", "aprovado")
@@ -192,6 +258,12 @@ class TestPolitica(Base):
             decidir.carregar_politica(self.escrever(
                 'versao = "x"\n[[checks]]\nnome = "a"\nobrigatorio = true\n'
                 'criterios_obrigatorios = "C6"\n'))
+
+    def test_rejeita_afirmacoes_mal_formadas(self) -> None:
+        with self.assertRaises(ValueError):
+            decidir.carregar_politica(self.escrever(
+                'versao = "x"\n[[checks]]\nnome = "a"\nobrigatorio = true\n'
+                'afirmacoes_obrigatorias = { C6 = "usuario" }\n'))
 
     def test_politica_do_repositorio_e_valida(self) -> None:
         raiz = Path(__file__).resolve().parents[1]

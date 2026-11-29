@@ -142,7 +142,9 @@ jobs:
           --checagem "lint=${{ steps.lint.outcome }}"
           --checagem "formatacao=${{ steps.formatacao.outcome }}"
           --pytest "testes-backend=resultados/pytest-backend.json"
+          --desfecho "testes-backend=${{ steps.pytest.outcome }}"
           --pytest "testes-esteira=resultados/pytest-esteira.json"
+          --desfecho "testes-esteira=${{ steps.esteira.outcome }}"
       - name: Publicar resultado
         if: always()
         uses: actions/upload-artifact@v7
@@ -221,6 +223,7 @@ jobs:
           --checagem "typecheck=${{ steps.typecheck.outcome }}"
           --checagem "build=${{ steps.build.outcome }}"
           --vitest "testes-front=resultados/vitest.json"
+          --desfecho "testes-front=${{ steps.vitest.outcome }}"
       - name: Publicar resultado
         if: always()
         uses: actions/upload-artifact@v7
@@ -353,9 +356,17 @@ jobs:
       - name: Registrar resultado e manifesto
         if: ${{ always() && env.CONTROLES != '' }}
         run: |
-          mapfile -t criterios < <(python3 -c 'import os, tomllib; p = tomllib.load(open(os.environ["CONTROLES"] + "/esteira/politicas/avanco.toml", "rb")); print("\n".join(next((c.get("criterios_obrigatorios", []) for c in p["checks"] if c["nome"] == "verificacao"), [])))')
-          args=()
-          for c in "${criterios[@]}"; do [ -n "$c" ] && args+=(--criterio "$c"); done
+          # Critérios e afirmações obrigatórios vêm da política vigente.
+          mapfile -t args < <(python3 - <<'PY'
+          import os, tomllib
+          politica = tomllib.load(open(os.environ["CONTROLES"] + "/esteira/politicas/avanco.toml", "rb"))
+          check = next((c for c in politica["checks"] if c["nome"] == "verificacao"), {})
+          for criterio in check.get("criterios_obrigatorios", []):
+              print("--criterio"); print(criterio)
+          for criterio, ids in check.get("afirmacoes_obrigatorias", {}).items():
+              print("--afirmacoes"); print(f"{criterio}={','.join(ids)}")
+          PY
+          )
           semente="$(python3 -c 'import pathlib, re; m = re.search(r"SEMENTE_DADOS = \"([^\"]+)\"", pathlib.Path("app/backend/src/distribuidora/seed.py").read_text()); print(m.group(1) if m else "")')"
           python3 "$CONTROLES/esteira/bin/resultado.py" --job verificacao --sha "$SHA" \
             --run-id "$RUN_ID" --run-attempt "$RUN_ATTEMPT" \
@@ -368,6 +379,7 @@ jobs:
             --fase "identidade=${{ steps.identidade.outcome }}" \
             --fase "dependencias_e2e=${{ steps.dependencias_e2e.outcome }}" \
             --playwright e2e/resultados/criterios.json "${args[@]}" \
+            --desfecho "navegador=${{ steps.smoke.outcome }}" \
             --manifesto resultados/evidencia/manifesto.json \
             --identidade resultados/identidade.json \
             --politica "$CONTROLES/esteira/politicas/avanco.toml" \
@@ -441,6 +453,7 @@ jobs:
             --run-id "$RUN_ID" \
             --run-attempt "$RUN_ATTEMPT" \
             --pr "${PR:-}" \
+            --base "$BASE_SHA" \
             --saida decisao \
             --simulacao "$SIMULAR" \
             --origem-politica "$origem"

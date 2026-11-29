@@ -4,9 +4,12 @@ Classificação, sempre a partir de evidência estruturada:
 - fase (preparação) que não termina em sucesso → inconclusivo;
 - checagem determinística (lint, typecheck, build) que falha → reprovado;
 - pytest/vitest: falha de asserção na execução do teste → reprovado; erro de outra
-  natureza, teste pulado, zero testes ou relatório ausente → inconclusivo;
-- Playwright: critério obrigatório reprovado só com afirmação avaliada e não aprovada
-  (matcher registrado); qualquer outra falha, ausência ou status → inconclusivo.
+  natureza, teste pulado, zero testes, erro global ou relatório ausente → inconclusivo;
+- Playwright: critério obrigatório passa só com registro único e todas as afirmações
+  obrigatórias presentes e aprovadas; é reprovado só com afirmação avaliada e não
+  aprovada (matcher registrado); qualquer outra situação → inconclusivo;
+- runner cujo comando ou status final não terminou em sucesso, sem asserção
+  comprovadamente reprovada → inconclusivo.
 Falha comprovada prevalece sobre falta de evidência; sem nenhuma evidência de execução,
 o resultado é inconclusivo.
 """
@@ -15,6 +18,7 @@ import argparse
 import hashlib
 import json
 import tomllib
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -70,6 +74,16 @@ def _combinar(achados: list[Achado], vazio: str) -> Achado:
     return Achado(APROVADO, "; ".join(a.motivo for a in achados))
 
 
+def aplicar_desfecho(nome: str, achado: Achado, desfecho: str | None) -> Achado:
+    """Comando que não terminou em sucesso não pode resultar em aprovação."""
+    if desfecho is None or desfecho == "success" or achado.estado == REPROVADO:
+        return achado
+    return Achado(
+        INCONCLUSIVO,
+        f"{nome}: comando terminou como '{desfecho or 'não executado'}' sem asserção reprovada",
+    )
+
+
 def classificar_pytest(nome: str, dados: dict | None) -> Achado:
     if dados is None:
         return Achado(INCONCLUSIVO, f"{nome}: relatório ausente ou ilegível")
@@ -81,6 +95,7 @@ def classificar_pytest(nome: str, dados: dict | None) -> Achado:
     achados: list[Achado] = []
     for teste in testes:
         fases = teste.get("fases") if isinstance(teste, dict) else None
+        identificador = teste.get("id") if isinstance(teste, dict) else "?"
         if not isinstance(fases, dict) or not fases:
             achados.append(Achado(INCONCLUSIVO, f"{nome}: teste sem fases registradas"))
             continue
@@ -88,7 +103,7 @@ def classificar_pytest(nome: str, dados: dict | None) -> Achado:
             f for f in fases.values() if not isinstance(f, dict) or f.get("desfecho") != "passed"
         ]
         if "call" not in fases and not nao_aprovadas:
-            achados.append(Achado(INCONCLUSIVO, f"{nome}: {teste['id']} sem execução registrada"))
+            achados.append(Achado(INCONCLUSIVO, f"{nome}: {identificador} sem execução registrada"))
             continue
         for fase, info in fases.items():
             desfecho = info.get("desfecho") if isinstance(info, dict) else None
@@ -96,16 +111,16 @@ def classificar_pytest(nome: str, dados: dict | None) -> Achado:
             if desfecho == "passed":
                 continue
             if desfecho == "failed" and fase == "call" and tipo == "AssertionError":
-                achados.append(Achado(REPROVADO, f"{nome}: asserção falhou em {teste['id']}"))
+                achados.append(Achado(REPROVADO, f"{nome}: asserção falhou em {identificador}"))
             elif desfecho == "skipped":
-                achados.append(Achado(INCONCLUSIVO, f"{nome}: teste pulado ({teste['id']})"))
+                achados.append(Achado(INCONCLUSIVO, f"{nome}: teste pulado ({identificador})"))
             else:
                 achados.append(
-                    Achado(INCONCLUSIVO, f"{nome}: erro em {fase} ({tipo}) em {teste['id']}")
+                    Achado(INCONCLUSIVO, f"{nome}: erro em {fase} ({tipo}) em {identificador}")
                 )
     codigo = dados.get("codigo_saida")
-    if codigo not in (0, 1):
-        achados.append(Achado(INCONCLUSIVO, f"{nome}: execução interrompida (código {codigo})"))
+    if codigo != 0 and not any(a.estado == REPROVADO for a in achados):
+        achados.append(Achado(INCONCLUSIVO, f"{nome}: execução terminou com código {codigo}"))
     if not achados:
         return Achado(APROVADO, f"{nome}: {len(testes)} testes passaram")
     return _combinar(achados, "")
@@ -120,20 +135,52 @@ def classificar_vitest(nome: str, dados: dict | None) -> Achado:
     achados: list[Achado] = []
     for teste in testes:
         estado = teste.get("estado") if isinstance(teste, dict) else None
+        identificador = teste.get("id") if isinstance(teste, dict) else "?"
         if estado == "pass":
             continue
         if estado == "fail" and teste.get("erro") == "AssertionError":
-            achados.append(Achado(REPROVADO, f"{nome}: asserção falhou em {teste.get('id')}"))
+            achados.append(Achado(REPROVADO, f"{nome}: asserção falhou em {identificador}"))
         else:
-            achados.append(Achado(INCONCLUSIVO, f"{nome}: {teste.get('id')} terminou como {estado}"))
+            achados.append(Achado(INCONCLUSIVO, f"{nome}: {identificador} terminou como {estado}"))
+    erros_globais = dados.get("erros_globais")
+    if erros_globais != 0 and not any(a.estado == REPROVADO for a in achados):
+        achados.append(Achado(INCONCLUSIVO, f"{nome}: erros globais na execução ({erros_globais})"))
     if not achados:
         return Achado(APROVADO, f"{nome}: {len(testes)} testes passaram")
     return _combinar(achados, "")
 
 
+def _classificar_criterio(registro: dict, exigidas: list[str]) -> tuple[str, str]:
+    status = registro.get("status")
+    afirmacoes = registro.get("afirmacoes")
+    if not isinstance(afirmacoes, list) or not all(isinstance(a, dict) for a in afirmacoes):
+        return INCONCLUSIVO, "afirmações ausentes ou ilegíveis"
+    if status == "failed":
+        reprovadas = [a for a in afirmacoes if a.get("ok") is False and a.get("matcher")]
+        if reprovadas:
+            ids = ", ".join(str(a.get("id")) for a in reprovadas)
+            return REPROVADO, f"afirmação reprovada: {ids}"
+        return INCONCLUSIVO, "falha sem afirmação avaliada (erro de execução)"
+    if status != "passed":
+        return INCONCLUSIVO, f"status '{status}'"
+    contagem = Counter(a.get("id") for a in afirmacoes)
+    repetidas = [i for i, n in contagem.items() if n > 1]
+    if repetidas:
+        return INCONCLUSIVO, "afirmações repetidas: " + ", ".join(map(str, repetidas))
+    if any(a.get("ok") is not True for a in afirmacoes):
+        return INCONCLUSIVO, "status 'passed' com afirmação não aprovada"
+    faltando = [i for i in exigidas if i not in contagem]
+    if faltando:
+        return INCONCLUSIVO, "afirmação obrigatória sem evidência: " + ", ".join(faltando)
+    return APROVADO, "passou"
+
+
 def classificar_playwright(
-    dados: dict | None, obrigatorios: list[str]
+    dados: dict | None,
+    obrigatorios: list[str],
+    afirmacoes_exigidas: dict[str, list[str]] | None = None,
 ) -> tuple[Achado, list[dict[str, str]]]:
+    afirmacoes_exigidas = afirmacoes_exigidas or {}
     criterios: list[dict[str, str]] = []
     registros = dados.get("criterios") if dados else None
     if not isinstance(registros, list):
@@ -145,34 +192,30 @@ def classificar_playwright(
         return Achado(INCONCLUSIVO, "nenhum critério obrigatório declarado"), criterios
 
     achados: list[Achado] = []
-    por_id = {r.get("criterio"): r for r in registros if isinstance(r, dict)}
     for criterio in obrigatorios:
-        registro = por_id.get(criterio)
-        if registro is None:
+        encontrados = [r for r in registros if isinstance(r, dict) and r.get("criterio") == criterio]
+        if not encontrados:
             estado, motivo = INCONCLUSIVO, "critério não executado"
-        elif registro.get("status") == "passed":
-            estado, motivo = APROVADO, "passou"
-        elif registro.get("status") == "failed":
-            afirmacoes = registro.get("afirmacoes") or []
-            reprovadas = [a for a in afirmacoes
-                          if isinstance(a, dict) and a.get("ok") is False and a.get("matcher")]
-            if reprovadas:
-                estado = REPROVADO
-                motivo = "afirmação reprovada: " + ", ".join(str(a.get("id")) for a in reprovadas)
-            else:
-                estado, motivo = INCONCLUSIVO, "falha sem afirmação avaliada (erro de execução)"
+        elif len(encontrados) > 1:
+            estado, motivo = INCONCLUSIVO, "critério registrado mais de uma vez"
         else:
-            estado, motivo = INCONCLUSIVO, f"status '{registro.get('status')}'"
-        rotulo = "passou" if estado == APROVADO else estado
-        criterios.append({"criterio": criterio, "estado": rotulo, "motivo": motivo})
+            estado, motivo = _classificar_criterio(
+                encontrados[0], afirmacoes_exigidas.get(criterio, [])
+            )
+        criterios.append({"criterio": criterio,
+                          "estado": "passou" if estado == APROVADO else estado,
+                          "motivo": motivo})
         achados.append(Achado(estado, f"{criterio}: {motivo}"))
-    return _combinar(achados, "nenhum critério obrigatório declarado"), criterios
+
+    final = _combinar(achados, "nenhum critério obrigatório declarado")
+    status_execucao = dados.get("status_execucao") if dados else None
+    if status_execucao != "passed" and final.estado == APROVADO:
+        final = Achado(INCONCLUSIVO, f"execução do navegador terminou como '{status_execucao}'")
+        criterios = [{**c, "estado": INCONCLUSIVO, "motivo": final.motivo} for c in criterios]
+    return final, criterios
 
 
-def decidir_job(
-    fases: list[tuple[str, str]],
-    execucoes: list[Achado],
-) -> Achado:
+def decidir_job(fases: list[tuple[str, str]], execucoes: list[Achado]) -> Achado:
     falhas_preparacao = [classificar_fase(n, d) for n, d in fases if d != "success"]
     if falhas_preparacao:
         return falhas_preparacao[0]
@@ -198,8 +241,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--checagem", type=_par, action="append", default=[])
     parser.add_argument("--pytest", type=_par, action="append", default=[])
     parser.add_argument("--vitest", type=_par, action="append", default=[])
+    parser.add_argument("--desfecho", type=_par, action="append", default=[])
     parser.add_argument("--playwright")
     parser.add_argument("--criterio", action="append", default=[])
+    parser.add_argument("--afirmacoes", type=_par, action="append", default=[])
     parser.add_argument("--manifesto")
     parser.add_argument("--identidade")
     parser.add_argument("--politica")
@@ -208,12 +253,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--saida", default="resultados")
     args = parser.parse_args(argv)
 
+    desfechos = dict(args.desfecho)
     execucoes = [classificar_checagem(n, d) for n, d in args.checagem]
-    execucoes += [classificar_pytest(n, _ler_json(c)) for n, c in args.pytest]
-    execucoes += [classificar_vitest(n, _ler_json(c)) for n, c in args.vitest]
+    execucoes += [aplicar_desfecho(n, classificar_pytest(n, _ler_json(c)), desfechos.get(n))
+                  for n, c in args.pytest]
+    execucoes += [aplicar_desfecho(n, classificar_vitest(n, _ler_json(c)), desfechos.get(n))
+                  for n, c in args.vitest]
     criterios: list[dict[str, str]] = []
     if args.playwright is not None:
-        achado, criterios = classificar_playwright(_ler_json(args.playwright), args.criterio)
+        exigidas = {c: [i for i in ids.split(",") if i] for c, ids in args.afirmacoes}
+        achado, criterios = classificar_playwright(
+            _ler_json(args.playwright), args.criterio, exigidas
+        )
+        achado = aplicar_desfecho("navegador", achado, desfechos.get("navegador"))
+        if achado.estado == INCONCLUSIVO:
+            criterios = [{**c, "estado": INCONCLUSIVO} if c["estado"] == "passou" else c
+                         for c in criterios]
         execucoes.append(achado)
     final = decidir_job(args.fase, execucoes)
 
