@@ -2,82 +2,105 @@
 # Confere as chaves de API do laboratório e cadastra as válidas como segredos do
 # environment "agentes" no GitHub (decisão 0005).
 #
-# Lê .env.agentes (local, ignorado pelo git). Nunca imprime valores: as chaves vão
-# para os testes por arquivo de cabeçalho temporário (fora da linha de comando) e
-# para o GitHub pela entrada padrão do `gh secret set`.
+# Lê .env.agentes (local, ignorado pelo git, permissão 600). Nunca imprime nem grava
+# valores: as chaves vão para os testes e para o `gh secret set` só por pipe.
 #
-# Uso: scripts/configurar-credenciais.sh
-#      ARQUIVO=outro.env scripts/configurar-credenciais.sh   (outro arquivo de chaves)
-#      SEM_ENVIO=1 scripts/configurar-credenciais.sh         (só confere, não cadastra)
+# Uso: scripts/configurar-credenciais.sh             (confere e cadastra)
+#      SEM_ENVIO=1 scripts/configurar-credenciais.sh (só confere)
+set +x          # rastreio desligado antes de qualquer leitura de chave
 set -euo pipefail
+umask 077
 cd "$(dirname "$0")/.."
 
-arquivo="${ARQUIVO:-.env.agentes}"
-repo="${REPO:-MarcioHenriqueVS/esteira-qa-lab}"
-ambiente="agentes"
+readonly ARQUIVO=".env.agentes"
+readonly REPO="MarcioHenriqueVS/esteira-qa-lab"
+readonly AMBIENTE="agentes"
+readonly NOMES=(ANTHROPIC_API_KEY OPENAI_API_KEY LINEAR_API_KEY)
 
-if [ ! -f "$arquivo" ]; then
-  echo "Arquivo $arquivo não encontrado. Copie .env.agentes.example para $arquivo e preencha." >&2
+if [ ! -f "$ARQUIVO" ]; then
+  echo "Arquivo $ARQUIVO não encontrado. Copie .env.agentes.example para $ARQUIVO e preencha." >&2
   exit 1
 fi
-chmod 600 "$arquivo"
+chmod 600 "$ARQUIVO"
 
-tmp="$(mktemp -d)"
-chmod 700 "$tmp"
-trap 'rm -rf "$tmp"' EXIT
+resposta="$(mktemp)"
+trap 'rm -f "$resposta"' EXIT
 
-# Lê o valor de uma variável do arquivo sem executá-lo (sem `source`).
+# Lê o valor de uma variável sem executar o arquivo. Retorna erro (código 2) se a
+# linha estiver duplicada, com aspas desemparelhadas ou com espaço dentro do valor.
 ler() {
-  local valor
-  valor="$(sed -n "s/^[[:space:]]*$1[[:space:]]*=//p" "$arquivo" | tail -n 1 | tr -d '\r')"
-  valor="${valor#"${valor%%[![:space:]]*}"}"   # tira espaços à esquerda
-  valor="${valor%"${valor##*[![:space:]]}"}"   # tira espaços à direita
-  valor="${valor#\"}"; valor="${valor%\"}"
-  valor="${valor#\'}"; valor="${valor%\'}"
+  local nome="$1" linhas valor
+  linhas="$(grep -cE "^[[:space:]]*${nome}[[:space:]]*=" "$ARQUIVO" || true)"
+  if [ "$linhas" -gt 1 ]; then
+    echo "$nome aparece $linhas vezes" >&2
+    return 2
+  fi
+  valor="$(sed -n "s/^[[:space:]]*${nome}[[:space:]]*=//p" "$ARQUIVO" | tr -d '\r')"
+  valor="${valor#"${valor%%[![:space:]]*}"}"
+  valor="${valor%"${valor##*[![:space:]]}"}"
+  case "$valor" in
+    \"*\") valor="${valor:1:${#valor}-2}" ;;
+    \'*\') valor="${valor:1:${#valor}-2}" ;;
+  esac
+  case "$valor" in
+    *\"* | *\'*) echo "$nome tem aspas desemparelhadas" >&2; return 2 ;;
+    *[[:space:]]*) echo "$nome tem espaço dentro do valor" >&2; return 2 ;;
+  esac
   printf '%s' "$valor"
 }
 
-# Faz a requisição de teste com os cabeçalhos em arquivo e devolve o código HTTP.
-requisitar() {
-  local url="$1" metodo="$2" corpo="${3:-}"
-  if [ -n "$corpo" ]; then
-    curl -sS -o "$tmp/resposta" -w '%{http_code}' --max-time 20 -X "$metodo" \
-      -H @"$tmp/cabecalhos" --data "$corpo" "$url" || echo "000"
-  else
-    curl -sS -o "$tmp/resposta" -w '%{http_code}' --max-time 20 -X "$metodo" \
-      -H @"$tmp/cabecalhos" "$url" || echo "000"
-  fi
-}
-
+# Testes de autenticação: cabeçalhos pela entrada padrão (-H @-), nunca em argumento.
 testar_anthropic() {
-  printf 'x-api-key: %s\nanthropic-version: 2023-06-01\n' "$1" > "$tmp/cabecalhos"
-  requisitar https://api.anthropic.com/v1/models GET
+  printf 'x-api-key: %s\nanthropic-version: 2023-06-01\n' "$1" |
+    curl -q -sS -o "$resposta" -w '%{http_code}' --max-time 20 -H @- \
+      https://api.anthropic.com/v1/models || echo "000"
 }
 
 testar_openai() {
-  printf 'Authorization: Bearer %s\n' "$1" > "$tmp/cabecalhos"
-  requisitar https://api.openai.com/v1/models GET
+  printf 'Authorization: Bearer %s\n' "$1" |
+    curl -q -sS -o "$resposta" -w '%{http_code}' --max-time 20 -H @- \
+      https://api.openai.com/v1/models || echo "000"
 }
 
 testar_linear() {
-  printf 'Authorization: %s\nContent-Type: application/json\n' "$1" > "$tmp/cabecalhos"
   local codigo
-  codigo="$(requisitar https://api.linear.app/graphql POST '{"query":"{ viewer { id } }"}')"
-  # O GraphQL do Linear pode responder 200 com erros no corpo.
-  if [ "$codigo" = "200" ] && grep -q '"errors"' "$tmp/resposta"; then
-    echo "200-com-erro"
-  else
+  codigo="$(printf 'Authorization: %s\nContent-Type: application/json\n' "$1" |
+    curl -q -sS -o "$resposta" -w '%{http_code}' --max-time 20 -H @- \
+      --data '{"query":"{ viewer { id } }"}' https://api.linear.app/graphql || echo "000")"
+  if [ "$codigo" != "200" ]; then
     echo "$codigo"
+    return
+  fi
+  # 200 só conta com data.viewer.id preenchido e sem erros GraphQL.
+  if python3 - "$resposta" <<'PY'
+import json, sys
+try:
+    corpo = json.load(open(sys.argv[1], encoding="utf-8"))
+except ValueError:
+    sys.exit(1)
+viewer = ((corpo.get("data") or {}).get("viewer") or {}) if isinstance(corpo, dict) else {}
+sys.exit(0 if not corpo.get("errors") and isinstance(viewer.get("id"), str) and viewer["id"] else 1)
+PY
+  then
+    echo "200"
+  else
+    echo "200-sem-viewer"
   fi
 }
 
-cadastrar() {
-  local nome="$1" valor="$2"
-  printf '%s' "$valor" > "$tmp/valor"
-  gh secret set "$nome" --env "$ambiente" --repo "$repo" < "$tmp/valor" > /dev/null
-  rm -f "$tmp/valor"
-}
+# 1. Validação de todas as linhas antes de qualquer rede ou envio.
+problemas=0
+for nome in "${NOMES[@]}"; do
+  if ! ler "$nome" > /dev/null; then
+    problemas=$((problemas + 1))
+  fi
+done
+if [ "$problemas" -gt 0 ]; then
+  echo "Corrija $ARQUIVO antes de continuar: nada foi testado nem cadastrado." >&2
+  exit 1
+fi
 
+# 2. Teste de autenticação e cadastro.
 falhas=0
 for item in "ANTHROPIC_API_KEY:testar_anthropic:obrigatoria" \
             "OPENAI_API_KEY:testar_openai:obrigatoria" \
@@ -94,27 +117,27 @@ for item in "ANTHROPIC_API_KEY:testar_anthropic:obrigatoria" \
     continue
   fi
   codigo="$("$teste" "$valor")"
-  rm -f "$tmp/cabecalhos" "$tmp/resposta"
+  : > "$resposta"
   if [ "$codigo" != "200" ]; then
-    echo "✗ $nome: o fornecedor recusou (HTTP $codigo); não cadastrada"
+    echo "✗ $nome: autenticação recusada ($codigo); não cadastrada"
     falhas=$((falhas + 1))
     continue
   fi
   if [ "${SEM_ENVIO:-0}" = "1" ]; then
-    echo "✓ $nome: válida (não cadastrada: SEM_ENVIO=1)"
+    echo "✓ $nome: autenticou (não cadastrada: SEM_ENVIO=1)"
   else
-    cadastrar "$nome" "$valor"
-    echo "✓ $nome: válida e cadastrada no environment '$ambiente'"
+    printf '%s' "$valor" | gh secret set "$nome" --env "$AMBIENTE" --repo "$REPO" > /dev/null
+    echo "✓ $nome: autenticou e foi cadastrada no environment '$AMBIENTE'"
   fi
 done
 unset valor
 
 echo
-echo "Segredos no environment '$ambiente' (só nomes e datas):"
-gh secret list --env "$ambiente" --repo "$repo" || true
+echo "Segredos no environment '$AMBIENTE' (só nomes e datas):"
+gh secret list --env "$AMBIENTE" --repo "$REPO" || true
 
 if [ "$falhas" -gt 0 ]; then
   echo
-  echo "$falhas chave(s) com problema. Corrija em $arquivo e rode de novo." >&2
+  echo "$falhas chave(s) com problema. Corrija em $ARQUIVO e rode de novo." >&2
   exit 1
 fi

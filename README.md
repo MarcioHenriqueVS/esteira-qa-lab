@@ -55,8 +55,8 @@ python3 -m unittest discover -s esteira/tests
 
 Chaves de API pessoais (desenvolvimento, sem uso comercial), descritas na decisão 0005:
 
-1. Preencha `.env.agentes` (cópia de `.env.agentes.example`, ignorada pelo git).
-2. Rode `scripts/configurar-credenciais.sh`: confere cada chave contra o fornecedor e cadastra as válidas como segredos do environment `agentes` no GitHub, sem exibir valores.
+1. Crie `.env.agentes` com permissão 600 **antes** de preencher (`cp .env.agentes.example .env.agentes && chmod 600 .env.agentes`; o arquivo é ignorado pelo git) e preencha as chaves.
+2. Rode `scripts/configurar-credenciais.sh`: valida o arquivo, testa a autenticação de cada chave no fornecedor e cadastra as válidas como segredos do environment `agentes` no GitHub (que só a branch `main` pode usar), sem exibir valores.
 
 Nunca coloque chave em outro arquivo, em commit, em issue ou em chat. A varredura de segredos e a proteção de push do GitHub estão ativas.
 
