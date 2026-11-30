@@ -1,0 +1,97 @@
+:root {
+  --fundo: #f4f5f7;
+  --texto: #1d2330;
+  --suave: #5b6475;
+  --cartao: #ffffff;
+  --destaque: #2457c5;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--texto);
+  background: var(--fundo);
+}
+
+body {
+  margin: 0;
+}
+
+.pagina {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+main {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+}
+
+.cartao {
+  width: min(380px, 100%);
+  background: var(--cartao);
+  border-radius: 12px;
+  padding: 24px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+  display: grid;
+  gap: 12px;
+}
+
+h1 {
+  margin: 0 0 4px;
+  font-size: 1.4rem;
+}
+
+label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.9rem;
+  color: var(--suave);
+}
+
+input {
+  font: inherit;
+  padding: 8px 10px;
+  border: 1px solid #c8cdd6;
+  border-radius: 8px;
+}
+
+button {
+  font: inherit;
+  padding: 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--destaque);
+  color: #fff;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.6;
+}
+
+[role="alert"] {
+  margin: 0;
+  color: #b42318;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 12px;
+  margin: 0;
+}
+
+dt {
+  color: var(--suave);
+}
+
+dd {
+  margin: 0;
+}
+
+footer {
+  text-align: center;
+  padding: 12px;
+  font-size: 0.8rem;
+  color: var(--suave);
+}

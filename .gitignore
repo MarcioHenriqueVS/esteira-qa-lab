@@ -15,10 +15,12 @@ dist/
 .vite/
 coverage/
 
-# Playwright
+# Playwright e artefatos de execução da esteira
 test-results/
 playwright-report/
 blob-report/
+resultados/
+decisao/
 
 # Ambiente e segredos
 .env

@@ -1,0 +1,45 @@
+"""Plugin do pytest que grava o resultado estruturado de cada teste (decisão 0004).
+
+Carregado com `-p pytest_resultado` (esteira/bin no PYTHONPATH). Grava em
+$LAB_RESULTADO_PYTEST, por teste: fase (setup, call, teardown), desfecho e o tipo da
+exceção registrado na origem. Não grava mensagens, tracebacks nem valores.
+"""
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+_testes: dict[str, dict[str, dict[str, str | None]]] = {}
+_erros_coleta: list[str] = []
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):  # type: ignore[no-untyped-def]
+    resultado = yield
+    relatorio = resultado.get_result()
+    tipo = call.excinfo.typename if call.excinfo is not None else None
+    _testes.setdefault(item.nodeid, {})[relatorio.when] = {
+        "desfecho": relatorio.outcome,
+        "tipo": tipo,
+    }
+
+
+def pytest_collectreport(report: pytest.CollectReport) -> None:
+    if report.failed:
+        _erros_coleta.append(report.nodeid)
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    destino = os.environ.get("LAB_RESULTADO_PYTEST")
+    if not destino:
+        return
+    caminho = Path(destino)
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    conteudo = {
+        "codigo_saida": int(exitstatus),
+        "erros_coleta": _erros_coleta,
+        "testes": [{"id": nodeid, "fases": fases} for nodeid, fases in _testes.items()],
+    }
+    caminho.write_text(json.dumps(conteudo, ensure_ascii=False, indent=2), encoding="utf-8")

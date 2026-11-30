@@ -1,0 +1,24 @@
+# Política de avanço do laboratório (decisão 0004).
+# Mudança aqui muda o comportamento da esteira: justificar no commit e passar pela
+# revisão explícita de controles no merge.
+
+versao = "2026-11-29.3"
+
+# Prazo para o ambiente da candidata ficar pronto (abaixo do timeout do job).
+prazo_prontidao_segundos = 150
+
+[[checks]]
+nome = "backend"
+obrigatorio = true
+
+[[checks]]
+nome = "frontend"
+obrigatorio = true
+
+[[checks]]
+nome = "verificacao"
+obrigatorio = true
+criterios_obrigatorios = ["C6"]
+exige_manifesto = true
+# C6 só passa com evidência positiva de cada afirmação do aceite.
+afirmacoes_obrigatorias = { C6 = ["usuario", "empresa", "perfil", "sha-completo", "sha-curto"] }
