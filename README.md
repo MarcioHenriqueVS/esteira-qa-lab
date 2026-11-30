@@ -51,6 +51,15 @@ LAB_SHA_ESPERADO=local LAB_SENHA_SEED=... npx playwright test
 python3 -m unittest discover -s esteira/tests
 ```
 
+## Credenciais de agentes e bots
+
+Chaves de API pessoais (desenvolvimento, sem uso comercial), descritas na decisão 0005:
+
+1. Crie `.env.agentes` com permissão 600 **antes** de preencher (`cp .env.agentes.example .env.agentes && chmod 600 .env.agentes`; o arquivo é ignorado pelo git) e preencha as chaves.
+2. Rode `scripts/configurar-credenciais.sh`: valida o arquivo, testa a autenticação de cada chave no fornecedor e cadastra as válidas como segredos no GitHub, sem exibir valores. As dos agentes vão para o environment `agentes`; a do bot publicador do Linear, para o environment `publicador`. Só a branch `main` pode usar os dois.
+
+Nunca coloque chave em outro arquivo, em commit, em issue ou em chat. A varredura de segredos e a proteção de push do GitHub estão ativas.
+
 ## Esteira
 
 O workflow `.github/workflows/esteira.yml` roda em todo PR para `main`: `backend`, `frontend` e `verificacao` publicam o resultado, e `decisao` aplica `esteira/politicas/avanco.toml`. Só a decisão `aprovado` deixa o check verde. Detalhes na decisão 0004.
