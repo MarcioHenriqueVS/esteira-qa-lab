@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Confere as chaves de API do laboratório e cadastra as válidas como segredos do
-# environment "agentes" no GitHub (decisão 0005).
+# Confere as chaves de API do laboratório e cadastra as válidas como segredos dos
+# environments do GitHub (decisão 0005): as dos agentes em "agentes" e a do bot
+# publicador em "publicador".
 #
 # Lê .env.agentes (local, ignorado pelo git, permissão 600) uma única vez, valida o
 # arquivo inteiro e usa os mesmos valores até o fim. Nunca imprime nem grava valores:
@@ -13,15 +14,15 @@ set +a          # nada é exportado automaticamente para os subprocessos
 set -euo pipefail
 umask 077
 # Variáveis que vão carregar chaves: limpas para não chegarem exportadas.
-unset valor linha val_ANTHROPIC_API_KEY val_OPENAI_API_KEY val_LINEAR_API_KEY
+unset valor linha val_ANTHROPIC_API_KEY val_OPENAI_API_KEY val_LINEAR_API_KEY val_LINEAR_API_KEY_PUBLICADOR
 cd "$(dirname "$0")/.."
 
 readonly ARQUIVO=".env.agentes"
 readonly REPO="github.com/MarcioHenriqueVS/esteira-qa-lab"   # host fixo, sem depender de GH_HOST
-readonly AMBIENTE="agentes"
-readonly NOMES=(ANTHROPIC_API_KEY OPENAI_API_KEY LINEAR_API_KEY)
+readonly AMBIENTES=(agentes publicador)
+readonly NOMES=(ANTHROPIC_API_KEY OPENAI_API_KEY LINEAR_API_KEY LINEAR_API_KEY_PUBLICADOR)
 readonly PADRAO_IGNORAVEL='^[[:space:]]*(#.*)?$'
-readonly PADRAO_ATRIBUICAO='^[[:space:]]*(ANTHROPIC_API_KEY|OPENAI_API_KEY|LINEAR_API_KEY)[[:space:]]*=(.*)$'
+readonly PADRAO_ATRIBUICAO='^[[:space:]]*(ANTHROPIC_API_KEY|OPENAI_API_KEY|LINEAR_API_KEY_PUBLICADOR|LINEAR_API_KEY)[[:space:]]*=(.*)$'
 
 if [ ! -f "$ARQUIVO" ]; then
   echo "Arquivo $ARQUIVO não encontrado. Copie .env.agentes.example para $ARQUIVO e preencha." >&2
@@ -60,7 +61,7 @@ while IFS= read -r linha || [ -n "$linha" ]; do
     continue
   fi
   if [[ ! "$linha" =~ $PADRAO_ATRIBUICAO ]]; then
-    echo "linha $numero fora do formato (esperado: comentário, vazia ou NOME=valor de uma das três chaves)" >&2
+    echo "linha $numero fora do formato (esperado: comentário, vazia ou NOME=valor de uma das chaves de .env.agentes.example)" >&2
     problemas=$((problemas + 1))
     continue
   fi
@@ -83,6 +84,13 @@ while IFS= read -r linha || [ -n "$linha" ]; do
   fi
 done < "$ARQUIVO"
 unset linha valor
+
+# A chave dos agentes (só leitura) não pode ser a do publicador (escrita): o mesmo
+# valor nos dois campos levaria a chave de escrita para o environment dos agentes.
+if [ -n "${val_LINEAR_API_KEY:-}" ] && [ "${val_LINEAR_API_KEY:-}" = "${val_LINEAR_API_KEY_PUBLICADOR:-}" ]; then
+  echo "LINEAR_API_KEY e LINEAR_API_KEY_PUBLICADOR têm o mesmo valor: a dos agentes precisa ser outra chave, só de leitura" >&2
+  problemas=$((problemas + 1))
+fi
 
 if [ "$problemas" -gt 0 ]; then
   echo "Corrija $ARQUIVO antes de continuar: nada foi testado nem cadastrado." >&2
@@ -132,12 +140,14 @@ PY
   fi
 }
 
-# 3. Teste e cadastro, sempre com os valores da leitura única.
+# 3. Teste e cadastro, sempre com os valores da leitura única. Cada chave vai só para
+#    o seu environment: a do publicador nunca fica ao alcance dos jobs de agente.
 falhas=0
-for item in "ANTHROPIC_API_KEY:testar_anthropic:obrigatoria" \
-            "OPENAI_API_KEY:testar_openai:obrigatoria" \
-            "LINEAR_API_KEY:testar_linear:opcional"; do
-  IFS=: read -r nome teste tipo <<< "$item"
+for item in "ANTHROPIC_API_KEY:testar_anthropic:obrigatoria:agentes" \
+            "OPENAI_API_KEY:testar_openai:obrigatoria:agentes" \
+            "LINEAR_API_KEY:testar_linear:opcional:agentes" \
+            "LINEAR_API_KEY_PUBLICADOR:testar_linear:opcional:publicador"; do
+  IFS=: read -r nome teste tipo ambiente <<< "$item"
   variavel="val_$nome"
   if [ -z "${!variavel:-}" ]; then
     if [ "$tipo" = "obrigatoria" ]; then
@@ -158,15 +168,17 @@ for item in "ANTHROPIC_API_KEY:testar_anthropic:obrigatoria" \
   if [ "${SEM_ENVIO:-0}" = "1" ]; then
     echo "✓ $nome: autenticou (não cadastrada: SEM_ENVIO=1)"
   else
-    printf '%s' "${!variavel}" | gh secret set "$nome" --env "$AMBIENTE" --repo "$REPO" > /dev/null
-    echo "✓ $nome: autenticou e foi cadastrada no environment '$AMBIENTE'"
+    printf '%s' "${!variavel}" | gh secret set "$nome" --env "$ambiente" --repo "$REPO" > /dev/null
+    echo "✓ $nome: autenticou e foi cadastrada no environment '$ambiente'"
   fi
 done
 for nome in "${NOMES[@]}"; do unset "val_$nome"; done
 
-echo
-echo "Segredos no environment '$AMBIENTE' (só nomes e datas):"
-gh secret list --env "$AMBIENTE" --repo "$REPO" || true
+for ambiente in "${AMBIENTES[@]}"; do
+  echo
+  echo "Segredos no environment '$ambiente' (só nomes e datas):"
+  gh secret list --env "$ambiente" --repo "$REPO" || true
+done
 
 if [ "$falhas" -gt 0 ]; then
   echo
