@@ -21,6 +21,8 @@ playwright-report/
 blob-report/
 resultados/
 decisao/
+observatorio/dados/
+observatorio/cache-github/
 
 # Ambiente e segredos
 .env
