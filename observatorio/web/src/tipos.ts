@@ -2,7 +2,7 @@
 
 export type TipoParticipante = "humano" | "bot" | "agente" | "teste" | "regra";
 export type Resultado = "ok" | "falha" | "inconclusivo" | "bloqueado" | "cancelado" | "info" | "em_andamento";
-export type Origem = "github"; // novas fontes reais entram aqui
+export type Origem = "github" | "esteira"; // esteira: eventos publicados pelos próprios jobs
 
 export interface Participante {
   tipo: TipoParticipante;

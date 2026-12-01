@@ -1,0 +1,136 @@
+# Fase 1 do processo: o analista do card (decisão 0006).
+# Roda só código da main. O agente propõe; o publicador confere e grava o comentário único.
+# Agenda: liga com a variável do repositório ANALISTA_AGENDA=ligada; o disparo manual
+# serve para diagnóstico e para reanalisar um card específico.
+name: analista-card
+
+on:
+  workflow_dispatch:
+    inputs:
+      card:
+        description: "Card do time LAB (ex.: LAB-5). Vazio: o próximo card esperando análise."
+        type: string
+        default: ""
+  schedule:
+    - cron: "*/10 * * * *"
+
+permissions:
+  contents: read
+
+# Uma análise por vez: as publicações nunca concorrem.
+concurrency:
+  group: analista-card
+  cancel-in-progress: false
+
+env:
+  RUN_ID: ${{ github.run_id }}
+  RUN_ATTEMPT: ${{ github.run_attempt }}
+  # Destino esperado no Linear (não são segredos); fixados depois do modo identificar do linear-permissoes.
+  LINEAR_WORKSPACE_UUID: ${{ vars.LINEAR_WORKSPACE_UUID }}
+  LINEAR_TIME_UUID: ${{ vars.LINEAR_TIME_UUID }}
+  LINEAR_PUBLICADOR_USUARIO_UUID: ${{ vars.LINEAR_PUBLICADOR_USUARIO_UUID }}
+
+jobs:
+  analise:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.ANALISTA_AGENDA == 'ligada')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: agentes
+    outputs:
+      ha_card: ${{ steps.descobrir.outputs.ha_card }}
+      publicar: ${{ steps.analisar.outputs.publicar }}
+    steps:
+      - name: Baixar a main
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Preparar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Escolher o card
+        id: descobrir
+        env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          CARD: ${{ inputs.card }}
+        run: python3 esteira/bin/analista_card.py descobrir --card "$CARD" --privado "$RUNNER_TEMP/privado"
+      - name: Instalar o SDK do modelo
+        if: steps.descobrir.outputs.ha_card == 'true'
+        run: |
+          sdk="$(python3 -c "import json; print(json.load(open('esteira/agentes/analista-card/config.json'))['sdk'])")"
+          python3 -m pip install --quiet --disable-pip-version-check "$sdk"
+      - name: Analisar o card
+        id: analisar
+        if: steps.descobrir.outputs.ha_card == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: python3 esteira/bin/analista_card.py analisar --privado "$RUNNER_TEMP/privado" --saida saida
+      - name: Apagar os dados do card do runner
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/privado"
+      - name: Publicar os eventos
+        if: always() && steps.descobrir.outputs.ha_card == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: eventos-analise-${{ github.run_attempt }}
+          path: saida/eventos.json
+          if-no-files-found: ignore
+      - name: Entregar a análise ao publicador
+        if: always() && steps.analisar.outputs.publicar == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: analise-${{ github.run_attempt }}
+          path: saida/analise.json
+          if-no-files-found: error
+
+  publicacao:
+    needs: analise
+    # Roda também quando a análise falhou: registra a tentativa no card.
+    if: ${{ !cancelled() && needs.analise.outputs.publicar == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: publicador
+    steps:
+      - name: Baixar a main
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Preparar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Baixar a análise desta tentativa
+        uses: actions/download-artifact@v8
+        with:
+          name: analise-${{ github.run_attempt }}
+          path: entrada
+      - name: Publicar no card
+        env:
+          LINEAR_API_KEY_PUBLICADOR: ${{ secrets.LINEAR_API_KEY_PUBLICADOR }}
+        run: python3 esteira/bin/analista_card.py publicar --entrada entrada --saida saida
+      - name: Publicar os eventos
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: eventos-publicacao-${{ github.run_attempt }}
+          path: saida/eventos.json
+          if-no-files-found: ignore
+
+  # Trava de custo: uma análise sem sucesso fica registrada no card pelo publicador e não
+  # se repete sozinha. Se nem esse registro foi possível numa execução agendada, o workflow
+  # se desativa, para a mesma falha não se repetir (e gastar modelo) a cada execução.
+  # Para religar depois de ver a causa: gh workflow enable analista-card.yml
+  trava:
+    needs: [analise, publicacao]
+    if: >-
+      always() && github.event_name == 'schedule' && needs.analise.outputs.ha_card == 'true'
+      && (needs.publicacao.result == 'failure' || (needs.analise.result == 'failure' && needs.analise.outputs.publicar != 'true'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Desativar a agenda depois da falha
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow disable analista-card.yml --repo "$GITHUB_REPOSITORY"

@@ -113,10 +113,12 @@ export default function App() {
           ))}
         </nav>
         <div className="fontes">
-          {documento?.fontes.github && (
+          {documento && (
             <span className="fonte-real">
-              GitHub · {documento.fontes.github.eventos} eventos
-              {documento.fontes.github.desatualizada && " · desatualizado"}
+              {Object.entries(documento.fontes)
+                .map(([origem, f]) => `${origem} ${f!.eventos}${f!.desatualizada ? " (desatualizado)" : ""}`)
+                .join(" · ")}{" "}
+              eventos
             </span>
           )}
           <label className={comSimulacoes ? "ligado" : ""}>
@@ -151,8 +153,8 @@ export default function App() {
               <>
                 <div className="barra-visao">
                   <p className="suave">
-                    Cada célula é o papel do participante na fase; clique para ver o que aconteceu ali. Só dados reais: hoje o GitHub cobre
-                    do PR ao CI pós-merge, e cada bot ou agente novo entra como fonte.
+                    Cada célula é o papel do participante na fase; clique para ver o que aconteceu ali. Só dados reais: o GitHub cobre do PR
+                    ao CI pós-merge, e os jobs da esteira publicam os próprios eventos (hoje, o analista do card).
                   </p>
                   <label className="seletor">
                     Calor:

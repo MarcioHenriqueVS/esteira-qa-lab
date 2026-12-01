@@ -7,8 +7,11 @@ Configuração versionada da esteira, separada por tipo de regra:
   - `resultado.py` classifica cada job obrigatório a partir de evidência estruturada e, na verificação, gera o manifesto;
   - `pytest_resultado.py` é o plugin do pytest que grava fase, desfecho e tipo da exceção por teste;
   - `decidir.py` aplica a política e decide aprovado, reprovado ou inconclusivo;
-  - `mesclar.sh` faz o merge só com decisão aprovada da execução oficial mais recente.
-- `agentes/`: instruções, ferramentas permitidas, modelo e orçamento de cada papel (analista técnico, redator de aceite, planejador de verificação, verificador independente, revisor, triador de falhas, observador). Mudança exige requalificação.
+  - `mesclar.sh` faz o merge só com decisão aprovada da execução oficial mais recente;
+  - `analista_card.py`, `analise.py` e `linear.py` são os passos do analista do card (decisão 0006): escolher o card, conferir a saída do agente e publicar o comentário único. O passo que chama o modelo é o único com dependência externa (o SDK fixado na configuração do agente);
+  - `linear_permissoes.py` é o exercício de permissões das chaves do Linear (decisão 0005).
+- `agentes/`: instruções, formato da saída, modelo e limites de cada agente. Hoje: `analista-card/`. Mudança exige requalificação.
+- `modelos/`: modelos de documento da esteira, como o do aceite (`aceite.md`).
 - `oraculos/`: dados sintéticos versionados e modelos de referência que o verificador pode ver.
 - `tests/`: testes das próprias peças da esteira.
 

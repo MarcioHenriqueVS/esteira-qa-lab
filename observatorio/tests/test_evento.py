@@ -91,7 +91,7 @@ class TestColetaRecusada(unittest.TestCase):
         with tempfile.TemporaryDirectory() as pasta:
             destino = Path(pasta) / "eventos.json"
             destino.write_text('{"anterior": true}', encoding="utf-8")
-            codigo = coletar.executar(destino, coletar_github=lambda _cache: ([variante(fase="deploy")], []))
+            codigo = coletar.executar(destino, fontes={"github": lambda _cache: ([variante(fase="deploy")], [])})
             self.assertEqual(codigo, 2)
             self.assertEqual(json.loads(destino.read_text(encoding="utf-8")), {"anterior": True})
 
@@ -101,9 +101,9 @@ class TestColetaRecusada(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as pasta:
             destino = Path(pasta) / "eventos.json"
-            coletar.executar(destino, coletar_github=lambda _c: ([VALIDO], []),
+            coletar.executar(destino, fontes={"github": lambda _c: ([VALIDO], [])},
                              agora=datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc))
-            codigo = coletar.executar(destino, coletar_github=falha, agora=datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc))
+            codigo = coletar.executar(destino, fontes={"github": falha}, agora=datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc))
             self.assertEqual(codigo, 0)
             fonte = json.loads(destino.read_text(encoding="utf-8"))["fontes"]["github"]
             self.assertEqual((fonte["eventos"], fonte["desatualizada"]), (1, True))
