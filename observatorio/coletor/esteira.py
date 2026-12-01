@@ -1,7 +1,7 @@
 """Fonte esteira: eventos que os próprios jobs da esteira publicam como artefato.
 
-Só entram artefatos `eventos-<job>-<tentativa>` de execuções do workflow `analista-card`
-deste repositório, na `main`, disparadas por agenda ou manualmente. Cada artefato é
+Só entram artefatos `eventos-<job>-<tentativa>` de execuções dos workflows `analista-card` e
+`porteiro-aceite` deste repositório, na `main`, disparadas por agenda ou manualmente. Cada artefato é
 validado sozinho (contrato v1, origem, execução e tentativa); um artefato inválido é
 descartado com aviso e não atrapalha os demais. O que já foi baixado fica no cache local,
 então os eventos continuam visíveis depois que a execução sai da listagem recente.
@@ -18,19 +18,20 @@ from typing import Any, Dict, List, Tuple
 from observatorio.coletor.evento import EventoInvalido, fases_do_processo, validar_evento
 from observatorio.coletor.github import REPO, _gh_json
 
-WORKFLOW = "analista-card.yml"
+WORKFLOWS = ("analista-card.yml", "porteiro-aceite.yml")
 DISPAROS = ("schedule", "workflow_dispatch")
-NOME = re.compile(r"eventos-(analise|publicacao)-([0-9]+)")
+NOME = re.compile(r"eventos-(analise|publicacao|porteiro)-([0-9]+)")
 PAGINAS = 3
 
 
 def _execucoes(repo: str) -> List[Dict[str, Any]]:
     todas: List[Dict[str, Any]] = []
-    for pagina in range(1, PAGINAS + 1):
-        lote = _gh_json(["api", f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?branch=main&per_page=100&page={pagina}"])
-        todas.extend(lote["workflow_runs"])
-        if len(lote["workflow_runs"]) < 100:
-            break
+    for workflow in WORKFLOWS:
+        for pagina in range(1, PAGINAS + 1):
+            lote = _gh_json(["api", f"repos/{repo}/actions/workflows/{workflow}/runs?branch=main&per_page=100&page={pagina}"])
+            todas.extend(lote["workflow_runs"])
+            if len(lote["workflow_runs"]) < 100:
+                break
     return [
         e for e in todas
         if e.get("event") in DISPAROS and e.get("head_branch") == "main" and e.get("status") == "completed"
@@ -66,7 +67,8 @@ def _eventos_do_artefato(arquivo: Path, execucao: str, tentativa: str, fases: Li
     for evento in lista:
         validar_evento(evento, fases)
         ref = evento.get("ref") or {}
-        criacao = evento["id"].startswith("card-") and evento["participante"]["tipo"] == "humano" and "execucao" not in ref
+        # O que aconteceu no Linear (card criado, card movido para Todo ou visto lá) não pertence a uma execução.
+        criacao = evento["id"].startswith(("card-", "aceite-pedido-", "aceite-observado-")) and "execucao" not in ref
         if evento["origem"] != "esteira" or not (criacao or (ref.get("execucao") == execucao and ref.get("tentativa") == tentativa)):
             raise EventoInvalido(f"evento {evento['id']}: não é desta execução e tentativa")
     return lista

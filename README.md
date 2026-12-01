@@ -89,6 +89,15 @@ gh variable set ANALISTA_AGENDA --body ligada     # liga a agenda (qualquer outr
 gh workflow enable analista-card.yml              # religa depois que a trava de custo desativou o workflow
 ```
 
+## Porteiro do aceite
+
+Terceira fase do processo (decisão 0007): o aceite fica na descrição do card, no formato de `esteira/modelos/aceite.md`, e o humano o confirma movendo o card para Todo. O workflow `porteiro-aceite` confere: aceite completo vira um registro de confirmação com a versão do contrato; aceite incompleto ou alterado devolve o card para Backlog com o que falta.
+
+```bash
+gh workflow run porteiro-aceite.yml               # confere agora os cards em Todo
+gh variable set PORTEIRO_AGENDA --body ligada     # liga a agenda (qualquer outro valor desliga)
+```
+
 ## Estado
 
-M0 (esteira mínima) concluído: ver `docs/aceites/M0-esteira-minima.md`. Fase 1 do processo (analista do card) implementada: ver `docs/aceites/F1-analista-do-card.md`.
+M0 (esteira mínima) concluído: ver `docs/aceites/M0-esteira-minima.md`. Fases 1 e 3 do processo (analista do card e porteiro do aceite) implementadas: ver `docs/aceites/F1-analista-do-card.md` e `docs/aceites/F3-porteiro-do-aceite.md`.

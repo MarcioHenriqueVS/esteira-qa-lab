@@ -21,7 +21,7 @@ CARD_VALIDO = re.compile(r"^LAB-[0-9]{1,6}$")
 MARCA = "esteira:analise-tecnica"
 CONFIG = Path(__file__).resolve().parents[1] / "agentes" / "linear.json"
 _SEGREDO = re.compile(r"sk-ant-|lin_api_|sk-proj-|ghp_|github_pat_|gho_|xox[bap]-")
-MAX_CANDIDATOS = 200
+MAX_CANDIDATOS = 60  # cards por listagem; acima disso a execução falha, em vez de deixar cards sem olhar
 
 
 class ErroLinear(Exception):
@@ -115,19 +115,38 @@ def graphql(chave: str, consulta: str, variaveis: dict[str, Any] | None = None) 
     return Resposta(dados=dados, erros=erros)
 
 
-# Só os comentários com a marca da esteira: o comentário único nunca sai da primeira página.
+# Leitura detalhada, sempre de um card só. Vêm só os comentários com a marca pedida, então o
+# comentário único nunca sai da primeira página.
 CAMPOS_CARD = """id identifier title description priority priorityLabel url createdAt updatedAt
-    state { id name type } team { id key } labels(first: 50) { nodes { name } }
+    state { id name type } team { id key } labels(first: 25) { nodes { name } }
     comments(first: 50, filter: { body: { contains: $marca } }) {
-      nodes { id body url createdAt user { id } } pageInfo { hasNextPage }
-    }"""
+      nodes { id body url createdAt updatedAt user { id } } pageInfo { hasNextPage }
+    }
+    history(first: 25) { nodes { id createdAt toStateId actorId botActor { id } } }"""
+
+# Listagem enxuta (sem conexões aninhadas), para caber no limite de complexidade do Linear.
+CAMPOS_LISTA = "id identifier createdAt state { id type } team { id key }"
 
 CONSULTA_CARD = "query Card($id: String!, $marca: String!) { issue(id: $id) { " + CAMPOS_CARD + " } }"
 
 CONSULTA_CANDIDATOS = """
-query Candidatos($time: String!, $estados: [String!], $marca: String!, $depois: String) {
+query Candidatos($time: String!, $estados: [String!], $depois: String) {
   issues(first: 50, after: $depois, filter: { team: { key: { eq: $time } }, state: { type: { in: $estados } } }) {
-    nodes { """ + CAMPOS_CARD + """ }
+    nodes { """ + CAMPOS_LISTA + """ }
+    pageInfo { hasNextPage endCursor }
+  }
+}
+"""
+
+# Cards num estado com um comentário que tem os dois trechos (a marca e a situação): para o porteiro
+# achar só os registros pendentes, sem trazer os já resolvidos.
+CONSULTA_COM_COMENTARIO = """
+query ComComentario($time: String!, $estado: ID!, $marca: String!, $trecho: String!, $depois: String) {
+  issues(first: 50, after: $depois, filter: {
+    team: { key: { eq: $time } }, state: { id: { eq: $estado } },
+    comments: { some: { and: [{ body: { contains: $marca } }, { body: { contains: $trecho } }] } }
+  }) {
+    nodes { """ + CAMPOS_LISTA + """ }
     pageInfo { hasNextPage endCursor }
   }
 }
@@ -208,10 +227,11 @@ def _conferir_card(card: Any, identificador: str | None = None) -> dict[str, Any
     return card
 
 
-def ler_card(chave: str, identificador: str) -> dict[str, Any]:
+def ler_card(chave: str, identificador: str, marca: str = MARCA) -> dict[str, Any]:
+    """Card do time, com os comentários que trazem a marca dada (a da análise, por padrão)."""
     if not CARD_VALIDO.match(identificador):
         raise ErroLinear("identificador de card fora do formato LAB-<número>")
-    resposta = graphql(chave, CONSULTA_CARD, {"id": identificador, "marca": MARCA})
+    resposta = graphql(chave, CONSULTA_CARD, {"id": identificador, "marca": marca})
     card = (resposta.dados or {}).get("issue")
     if not resposta.ok or not isinstance(card, dict):
         raise ErroLinear(f"card não encontrado ({resposta.tipos})")
@@ -219,21 +239,22 @@ def ler_card(chave: str, identificador: str) -> dict[str, Any]:
 
 
 def candidatos(chave: str, estados: list[str]) -> list[dict[str, Any]]:
-    """Todos os cards do time nos estados dados, paginando; recusa se passar do teto do laboratório."""
+    """Lista enxuta (id, identificador, criação, estado) dos cards do time nos estados dados, do mais antigo
+    ao mais novo; pagina e recusa se passar do teto do laboratório. Os detalhes vêm de `ler_card`."""
     cards: list[dict[str, Any]] = []
     depois: str | None = None
     while True:
         resposta = graphql(chave, CONSULTA_CANDIDATOS,
-                           {"time": config()["time"], "estados": estados, "marca": MARCA, "depois": depois})
+                           {"time": config()["time"], "estados": estados, "depois": depois})
         pagina = (resposta.dados or {}).get("issues") or {}
         if not resposta.ok or not isinstance(pagina.get("nodes"), list):
             raise ErroLinear(f"lista de candidatos indisponível ({resposta.tipos})")
         cards.extend(_conferir_card(n) for n in pagina["nodes"])
         info = pagina.get("pageInfo") or {}
+        if len(cards) > MAX_CANDIDATOS:
+            raise ErroLinear(f"mais de {MAX_CANDIDATOS} cards nesses estados; fora do previsto para o laboratório")
         if not info.get("hasNextPage"):
-            return cards
-        if len(cards) >= MAX_CANDIDATOS:
-            raise ErroLinear(f"mais de {MAX_CANDIDATOS} cards elegíveis; fora do previsto para o laboratório")
+            return sorted(cards, key=lambda c: (c.get("createdAt") or "", c.get("identifier") or ""))
         depois = info.get("endCursor")
 
 
@@ -247,3 +268,55 @@ def outros_cards(chave: str, exceto: str) -> list[dict[str, str]]:
         for n in nos
         if isinstance(n, dict) and n.get("identifier") != exceto
     ]
+
+
+def estado_do_time(chave: str, nome: str, tipo: str) -> str:
+    """UUID do estado do time com esse nome e tipo; tem de existir exatamente um."""
+    resposta = graphql(chave, CONSULTA_ESTADOS, {"time": config()["time"]})
+    nos = ((resposta.dados or {}).get("workflowStates") or {}).get("nodes")
+    if not resposta.ok or not isinstance(nos, list):
+        raise ErroLinear(f"estados do time indisponíveis ({resposta.tipos})")
+    achados = [n["id"] for n in nos if isinstance(n, dict) and n.get("name") == nome and n.get("type") == tipo]
+    if len(achados) != 1:
+        raise ErroLinear(f"o time não tem exatamente um estado {nome!r} do tipo {tipo}")
+    return achados[0]
+
+
+def mover(chave: str, card_uuid: str, estado: str) -> tuple[Resposta, bool]:
+    """Move o card e diz se o Linear confirmou que ele chegou ao estado pedido."""
+    resposta = graphql(chave, MUTACAO_MOVER, {"card": card_uuid, "estado": estado})
+    feito = (resposta.dados or {}).get("issueUpdate") or {}
+    chegou = (((feito.get("issue") or {}).get("state") or {}).get("id")) == estado
+    return resposta, bool(resposta.ok and feito.get("success") and chegou)
+
+
+def gravar_comentario(chave: str, card_uuid: str, existente: dict[str, Any] | None, corpo: str) -> tuple[Resposta, dict[str, Any]]:
+    """Cria o comentário ou atualiza o existente. Devolve a resposta e o comentário como o Linear o gravou ({} se falhou)."""
+    if existente:
+        resposta = graphql(chave, MUTACAO_ATUALIZAR_COMENTARIO, {"id": existente["id"], "corpo": corpo})
+        feito = (resposta.dados or {}).get("commentUpdate") or {}
+    else:
+        resposta = graphql(chave, MUTACAO_COMENTAR, {"card": card_uuid, "corpo": corpo})
+        feito = (resposta.dados or {}).get("commentCreate") or {}
+    comentario = feito.get("comment") or {}
+    valido = resposta.ok and feito.get("success") and comentario.get("id") and (not existente or comentario["id"] == existente["id"])
+    return resposta, (comentario if valido else {})
+
+
+def com_comentario(chave: str, estado: str, marca: str, trecho: str) -> list[dict[str, Any]]:
+    """Lista enxuta dos cards do time num estado com um comentário que tem a marca e o trecho; pagina até o teto."""
+    cards: list[dict[str, Any]] = []
+    depois: str | None = None
+    while True:
+        resposta = graphql(chave, CONSULTA_COM_COMENTARIO,
+                           {"time": config()["time"], "estado": estado, "marca": marca, "trecho": trecho, "depois": depois})
+        pagina = (resposta.dados or {}).get("issues") or {}
+        if not resposta.ok or not isinstance(pagina.get("nodes"), list):
+            raise ErroLinear(f"lista de cards com comentário indisponível ({resposta.tipos})")
+        cards.extend(_conferir_card(n) for n in pagina["nodes"])
+        info = pagina.get("pageInfo") or {}
+        if len(cards) > MAX_CANDIDATOS:
+            raise ErroLinear(f"mais de {MAX_CANDIDATOS} cards com registro pendente; fora do previsto para o laboratório")
+        if not info.get("hasNextPage"):
+            return cards
+        depois = info.get("endCursor")

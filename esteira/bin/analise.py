@@ -296,13 +296,18 @@ def renderizar(analise: dict[str, Any], fontes: dict[str, str], ctx: dict[str, A
     secao("Riscos", [f"**{i['nivel']}** · {limpar(i['risco'])} ({_fonte(i['fonte'], fontes, ctx)})" for i in analise["riscos"]])
     secao("Perguntas", [limpar(p) for p in analise["perguntas"]])
 
+    secao("O que não foi possível verificar", [limpar(p) for p in analise["limitacoes"]])
+
+    # O rascunho sai na mesma gramática do modelo do aceite, pronto para ir para a descrição do card.
     aceite = analise["aceite"]
-    linhas += ["### Rascunho do aceite", "", "| ID | Dado | Ação | Esperado |", "|---|---|---|---|"]
+    linhas += ["### Rascunho do aceite", "",
+               "_Para confirmar: copie o bloco abaixo, do título Aceite até a linha horizontal, para a descrição do card; "
+               "ajuste o que for preciso e mova o card para Todo._", "",
+               "## Aceite", "", "| ID | Dado | Ação | Esperado |", "|---|---|---|---|"]
     linhas += [f"| {c['id']} | {limpar(c['dado'])} | {limpar(c['acao'])} | {limpar(c['esperado'])} |" for c in aceite["criterios"]]
     linhas.append("")
-    secao("Passos de reprodução", [limpar(p) for p in aceite["reproducao"]])
     secao("Fora do escopo", [limpar(p) for p in aceite["fora_do_escopo"]])
-    secao("O que não foi possível verificar", [limpar(p) for p in analise["limitacoes"]])
+    secao("Passos de reprodução", [limpar(p) for p in aceite["reproducao"]])
 
     linhas += ["---", "Reaja a este comentário com 👍 se a análise foi útil ou 👎 se não foi.", "", rodape(ctx)]
     return "\n".join(linhas)

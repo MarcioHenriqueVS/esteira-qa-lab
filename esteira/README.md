@@ -9,6 +9,7 @@ Configuração versionada da esteira, separada por tipo de regra:
   - `decidir.py` aplica a política e decide aprovado, reprovado ou inconclusivo;
   - `mesclar.sh` faz o merge só com decisão aprovada da execução oficial mais recente;
   - `analista_card.py`, `analise.py` e `linear.py` são os passos do analista do card (decisão 0006): escolher o card, conferir a saída do agente e publicar o comentário único. O passo que chama o modelo é o único com dependência externa (o SDK fixado na configuração do agente);
+  - `porteiro_aceite.py` e `aceite.py` são o porteiro do aceite (decisão 0007): leem o aceite na descrição do card, conferem a completude e registram a confirmação ou devolvem o card;
   - `linear_permissoes.py` é o exercício de permissões das chaves do Linear (decisão 0005).
 - `agentes/`: instruções, formato da saída, modelo e limites de cada agente. Hoje: `analista-card/`. Mudança exige requalificação.
 - `modelos/`: modelos de documento da esteira, como o do aceite (`aceite.md`).

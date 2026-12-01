@@ -1,4 +1,6 @@
 {
   "workspace": "esteira-qa-lab",
-  "time": "LAB"
+  "time": "LAB",
+  "estado_pronta": "Todo",
+  "estado_volta": "Backlog"
 }

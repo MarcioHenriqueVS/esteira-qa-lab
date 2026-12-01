@@ -88,7 +88,16 @@ def descobrir(args: argparse.Namespace) -> int:
             saida_do_passo(ha_card="false")
             return 0
     else:
-        card = an.escolher(linear.candidatos(chave, cfg["estados_elegiveis"]), cfg["estados_elegiveis"], autor_do_comentario())
+        descartavel = linear.config().get("card_descartavel_uuid")  # o card do exercício de permissões fica fora da agenda
+        card = None
+        # Do mais antigo ao mais novo, a lista inteira (a listagem falha acima do teto do laboratório).
+        for resumo in linear.candidatos(chave, cfg["estados_elegiveis"]):
+            if resumo["id"] == descartavel:
+                continue
+            detalhe = linear.ler_card(chave, resumo["identifier"])
+            if an.escolher([detalhe], cfg["estados_elegiveis"], autor_do_comentario()):
+                card = detalhe
+                break
         if card is None:
             print("Nenhum card esperando análise.")
             saida_do_passo(ha_card="false")
@@ -264,21 +273,14 @@ def publicar(args: argparse.Namespace) -> int:
         return encerrar(card, "falha", "o comentário contém texto com formato de segredo", 1)
 
     existente, _ = an.comentario_da_esteira(card, quem["usuario"])
-    if existente:
-        resposta = linear.graphql(chave, linear.MUTACAO_ATUALIZAR_COMENTARIO, {"id": existente["id"], "corpo": corpo})
-        feito = (resposta.dados or {}).get("commentUpdate") or {}
-    else:
-        resposta = linear.graphql(chave, linear.MUTACAO_COMENTAR, {"card": card["id"], "corpo": corpo})
-        feito = (resposta.dados or {}).get("commentCreate") or {}
-    comentario = feito.get("comment") or {}
     verbo = "atualizar" if existente else "criar"
-    if not resposta.ok or not feito.get("success") or not comentario.get("id"):
+    resposta, comentario = linear.gravar_comentario(chave, card["id"], existente, corpo)
+    if not comentario:
         print(f"Linear ao {verbo} o comentário: {resposta.detalhe(chave)}")
         return encerrar(card, "falha", f"o Linear recusou {verbo} o comentário ({resposta.tipos})", 1)
-    # Só vale como publicado se o Linear devolver o comentário certo, já com o rodapé desta revisão e tentativa.
-    gravado = comentario.get("body") or ""
-    if ((existente and comentario["id"] != existente["id"])
-            or an.rodape_do_comentario(gravado, card["id"]) != (manifesto["revisao"][:12], e["execucao"], e["tentativa"])):
+    # Só vale como publicado se o Linear devolver o comentário já com o rodapé desta revisão e tentativa.
+    lido = an.rodape_do_comentario(comentario.get("body") or "", card["id"])
+    if lido != (manifesto["revisao"][:12], e["execucao"], e["tentativa"]):
         return encerrar(card, "falha", f"o Linear não confirmou o comentário ao {verbo}", 1)
     url = comentario.get("url")
     if isinstance(url, str) and url.startswith("https://"):
