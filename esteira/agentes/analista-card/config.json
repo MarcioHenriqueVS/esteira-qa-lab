@@ -1,0 +1,39 @@
+{
+  "versao": "2026-11-30.1",
+  "sdk": "anthropic==2.15.0",
+  "modelo": "claude-opus-5-5",
+  "esforco": "medium",
+  "max_tokens": 16000,
+  "preco_usd_por_mtok": {
+    "claude-opus-5-5": {
+      "entrada": 4.0,
+      "saida": 20.0
+    }
+  },
+  "estados_elegiveis": [
+    "triage",
+    "backlog"
+  ],
+  "estados_manuais": [
+    "triage",
+    "backlog",
+    "unstarted"
+  ],
+  "contexto": {
+    "com_conteudo": [
+      "README.md",
+      "AGENTS.md",
+      "docs/decisoes/*.md",
+      "docs/aceites/*.md",
+      "esteira/modelos/aceite.md",
+      "app/backend/src/**/*.py",
+      "app/backend/alembic/versions/*.py",
+      "app/frontend/src/**/*.ts",
+      "app/frontend/src/**/*.tsx"
+    ],
+    "max_bytes_por_arquivo": 30000,
+    "max_bytes_total": 300000,
+    "max_caracteres_card": 12000
+  },
+  "limite_segundos": 420
+}

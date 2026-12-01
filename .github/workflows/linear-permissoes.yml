@@ -1,0 +1,82 @@
+# Exercício de permissões das chaves do Linear (decisão 0005), num card descartável.
+# Roda antes de ligar a agenda do analista e sempre que uma chave for trocada.
+#   1. modo identificar: só lê e mostra os UUIDs do workspace, do time, do card e dos usuários.
+#   2. Fixar os UUIDs nas variáveis do repositório (LINEAR_WORKSPACE_UUID, LINEAR_TIME_UUID,
+#      LINEAR_CARD_DESCARTAVEL_UUID e LINEAR_PUBLICADOR_USUARIO_UUID).
+#   3. modo exercitar: tenta escrever com cada chave, só no card descartável fixado.
+name: linear-permissoes
+
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: "identificar (só leitura) ou exercitar (escreve no card descartável fixado)"
+        type: choice
+        options: [identificar, exercitar]
+        default: identificar
+      card:
+        description: "Card descartável do time LAB"
+        type: string
+        default: "LAB-1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: analista-card
+  cancel-in-progress: false
+
+env:
+  LINEAR_WORKSPACE_UUID: ${{ vars.LINEAR_WORKSPACE_UUID }}
+  LINEAR_TIME_UUID: ${{ vars.LINEAR_TIME_UUID }}
+  LINEAR_PUBLICADOR_USUARIO_UUID: ${{ vars.LINEAR_PUBLICADOR_USUARIO_UUID }}
+  LINEAR_CARD_DESCARTAVEL_UUID: ${{ vars.LINEAR_CARD_DESCARTAVEL_UUID }}
+  CARD: ${{ inputs.card }}
+
+jobs:
+  leitor:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: agentes
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Identificar com a chave dos agentes (só leitura)
+        if: inputs.modo == 'identificar'
+        env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+        run: python3 esteira/bin/linear_permissoes.py identificar --card "$CARD" --chave LINEAR_API_KEY
+      - name: Chave dos agentes lê e é recusada ao escrever
+        if: inputs.modo == 'exercitar'
+        env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+        run: python3 esteira/bin/linear_permissoes.py leitor --card "$CARD"
+
+  publicador:
+    needs: leitor
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: publicador
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Identificar com a chave do publicador (só leitura)
+        if: inputs.modo == 'identificar'
+        env:
+          LINEAR_API_KEY_PUBLICADOR: ${{ secrets.LINEAR_API_KEY_PUBLICADOR }}
+        run: python3 esteira/bin/linear_permissoes.py identificar --card "$CARD" --chave LINEAR_API_KEY_PUBLICADOR
+      - name: Chave do publicador comenta, edita e move o estado
+        if: inputs.modo == 'exercitar'
+        env:
+          LINEAR_API_KEY_PUBLICADOR: ${{ secrets.LINEAR_API_KEY_PUBLICADOR }}
+        run: python3 esteira/bin/linear_permissoes.py publicador --card "$CARD"

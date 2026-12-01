@@ -1,0 +1,213 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "resumo",
+    "tipo",
+    "onde_mexe",
+    "duplicados",
+    "regras",
+    "riscos",
+    "tamanho",
+    "perguntas",
+    "aceite",
+    "limitacoes"
+  ],
+  "properties": {
+    "resumo": {
+      "type": "string",
+      "description": "O que o card pede, em até três frases."
+    },
+    "tipo": {
+      "type": "string",
+      "enum": [
+        "feature",
+        "defeito",
+        "melhoria",
+        "tarefa"
+      ]
+    },
+    "onde_mexe": {
+      "type": "array",
+      "description": "Arquivos que a mudança deve tocar.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "caminho",
+          "novo",
+          "motivo"
+        ],
+        "properties": {
+          "caminho": {
+            "type": "string",
+            "description": "Caminho da lista de arquivos recebida; ou, com novo=true, o caminho de um arquivo a criar numa pasta que existe."
+          },
+          "novo": {
+            "type": "boolean"
+          },
+          "motivo": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "duplicados": {
+      "type": "array",
+      "description": "Cards da lista recebida que tratam do mesmo assunto.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "card",
+          "motivo"
+        ],
+        "properties": {
+          "card": {
+            "type": "string"
+          },
+          "motivo": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "regras": {
+      "type": "array",
+      "description": "Regras e requisitos implícitos que a mudança precisa respeitar.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "regra",
+          "fonte"
+        ],
+        "properties": {
+          "regra": {
+            "type": "string"
+          },
+          "fonte": {
+            "type": "string",
+            "description": "ID de uma fonte recebida (F1, F2, ...) ou a palavra card."
+          }
+        }
+      }
+    },
+    "riscos": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "risco",
+          "nivel",
+          "fonte"
+        ],
+        "properties": {
+          "risco": {
+            "type": "string"
+          },
+          "nivel": {
+            "type": "string",
+            "enum": [
+              "baixo",
+              "medio",
+              "alto"
+            ]
+          },
+          "fonte": {
+            "type": "string",
+            "description": "ID de uma fonte recebida, a palavra card, ou a palavra hipotese quando não há fonte."
+          }
+        }
+      }
+    },
+    "tamanho": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "estimativa",
+        "justificativa"
+      ],
+      "properties": {
+        "estimativa": {
+          "type": "string",
+          "enum": [
+            "P",
+            "M",
+            "G"
+          ]
+        },
+        "justificativa": {
+          "type": "string"
+        }
+      }
+    },
+    "perguntas": {
+      "type": "array",
+      "description": "Dúvidas que só um humano responde.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "aceite": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "criterios",
+        "fora_do_escopo",
+        "reproducao"
+      ],
+      "properties": {
+        "criterios": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "dado",
+              "acao",
+              "esperado"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "C1, C2, ..."
+              },
+              "dado": {
+                "type": "string"
+              },
+              "acao": {
+                "type": "string"
+              },
+              "esperado": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "fora_do_escopo": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "reproducao": {
+          "type": "array",
+          "description": "Só em defeito: passos de reprodução. Vazio nos demais.",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "limitacoes": {
+      "type": "array",
+      "description": "O que não foi possível verificar.",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

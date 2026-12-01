@@ -23,6 +23,7 @@ Laboratório para experimentar, elaborar e validar ideias, fluxos e ferramentas 
 | `app/` | App de exemplo (API + front + banco) usado como alvo dos experimentos |
 | `esteira/politicas/` | Política de risco, de avanço, trilhas e checks obrigatórios, como configuração versionada |
 | `esteira/agentes/` | Instruções e configuração de cada papel de agente |
+| `esteira/modelos/` | Modelos de documento, como o do aceite |
 | `esteira/oraculos/` | Dados sintéticos, modelos de referência, rubricas e gabaritos de avaliação |
 | `.github/workflows/` | Automação: CI, verificação, publicação de resultados |
 | `docs/decisoes/` | Decisões de arquitetura e processo |
@@ -76,6 +77,27 @@ cd observatorio/web && npm ci && npx vite   # http://127.0.0.1:41090
 
 O desenho do processo fica em `observatorio/processo/processo.json`; o contrato dos eventos, em `docs/aceites/O1-observatorio.md`.
 
+## Analista do card
+
+Primeira fase do processo (decisão 0006): um card novo no time LAB do Linear, em Backlog, recebe um comentário "Análise técnica (esteira)" com o rascunho do aceite. O workflow `analista-card` roda agendado e também por disparo manual:
+
+```bash
+gh workflow run analista-card.yml -f card=LAB-5   # reanalisa um card específico
+gh workflow run linear-permissoes.yml                    # só lê e mostra os UUIDs do Linear
+gh workflow run linear-permissoes.yml -f modo=exercitar  # exercício de permissões, no card descartável fixado
+gh variable set ANALISTA_AGENDA --body ligada     # liga a agenda (qualquer outro valor desliga)
+gh workflow enable analista-card.yml              # religa depois que a trava de custo desativou o workflow
+```
+
+## Porteiro do aceite
+
+Terceira fase do processo (decisão 0007): o aceite fica na descrição do card, no formato de `esteira/modelos/aceite.md`, e o humano o confirma movendo o card para Todo. O workflow `porteiro-aceite` confere: aceite completo vira um registro de confirmação com a versão do contrato; aceite incompleto ou alterado devolve o card para Backlog com o que falta.
+
+```bash
+gh workflow run porteiro-aceite.yml               # confere agora os cards em Todo
+gh variable set PORTEIRO_AGENDA --body ligada     # liga a agenda (qualquer outro valor desliga)
+```
+
 ## Estado
 
-M0 (esteira mínima) concluído: ver `docs/aceites/M0-esteira-minima.md`. Em andamento: fase 1 do processo, o analista do card.
+M0 (esteira mínima) concluído: ver `docs/aceites/M0-esteira-minima.md`. Fases 1 e 3 do processo (analista do card e porteiro do aceite) implementadas: ver `docs/aceites/F1-analista-do-card.md` e `docs/aceites/F3-porteiro-do-aceite.md`.
