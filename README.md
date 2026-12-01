@@ -27,6 +27,7 @@ Laboratório para experimentar, elaborar e validar ideias, fluxos e ferramentas 
 | `.github/workflows/` | Automação: CI, verificação, publicação de resultados |
 | `docs/decisoes/` | Decisões de arquitetura e processo |
 | `docs/experimentos/` | Registro de cada experimento |
+| `observatorio/` | Visualização local do processo e do que aconteceu em cada tarefa, só com dados reais |
 
 ## Como rodar localmente
 
@@ -64,6 +65,17 @@ Nunca coloque chave em outro arquivo, em commit, em issue ou em chat. A varredur
 
 O workflow `.github/workflows/esteira.yml` roda em todo PR para `main`: `backend`, `frontend` e `verificacao` publicam o resultado, e `decisao` aplica `esteira/politicas/avanco.toml`. Só a decisão `aprovado` deixa o check verde. Detalhes na decisão 0004.
 
+## Observatório
+
+Mostra o processo do card à produção (fases × participantes) e o que cada participante fez em cada tarefa, para achar gargalos, falhas e retrabalho. Roda só localmente e só lê.
+
+```bash
+python3 -m observatorio.coletor.coletar     # coleta os eventos reais (usa o gh já autenticado)
+cd observatorio/web && npm ci && npx vite   # http://127.0.0.1:41090
+```
+
+O desenho do processo fica em `observatorio/processo/processo.json`; o contrato dos eventos, em `docs/aceites/O1-observatorio.md`.
+
 ## Estado
 
-M0 (esteira mínima) em andamento: ver `docs/aceites/M0-esteira-minima.md`.
+M0 (esteira mínima) concluído: ver `docs/aceites/M0-esteira-minima.md`. Em andamento: fase 1 do processo, o analista do card.
