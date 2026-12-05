@@ -1,6 +1,6 @@
 // O6: métricas contra valores calculados à mão, pelas definições do aceite O1.
 import { describe, expect, it } from "vitest";
-import { agregar, analisarTarefa, estatistica, uniao } from "./metricas";
+import { agregar, analisarTarefa, analisarTodas, estatistica, uniao } from "./metricas";
 import type { Evento, Resultado, TipoParticipante } from "./tipos";
 
 const ORDEM: Record<string, number> = {
@@ -101,6 +101,42 @@ describe("estados", () => {
       ORDEM, BASE,
     );
     expect(a.retrabalhos).toEqual([]);
+  });
+});
+
+describe("card e PR na mesma tarefa", () => {
+  const doCard = (id: string, minuto: number): Evento => ({
+    ...ev(id, "card", "humano", minuto, minuto, "info"), origem: "esteira",
+    tarefa: { id: "LAB-12", titulo: "Reservar estoque", tipo: "card", url: "https://linear.app/x/LAB-12" },
+  });
+  const doPr = (id: string, minuto: number, extra: Partial<Evento> = {}): Evento => ({
+    ...ev(id, "implementa", "humano", minuto, minuto, "info"),
+    tarefa: { id: "PR-7", titulo: "Reserva", tipo: "pr" }, ref: { pr: "7", card: "LAB-12" }, ...extra,
+  });
+  const merge = doPr("PR7-2", 90, { fase: "integra", resultado: "ok", fecha_tarefa: "integrada" });
+
+  it("une o PR ao card, com título do card, e o merge não encerra o card", () => {
+    const [t] = analisarTodas([doPr("PR7-1", 60), merge, doCard("LAB12-1", 0)], ORDEM, { github: BASE + 200 * MIN });
+    expect([t.id, t.titulo, t.tipo, t.prs]).toEqual(["LAB-12", "Reservar estoque", "card", ["7"]]);
+    expect(t.passos.map((p) => p.evento.id)).toEqual(["LAB12-1", "PR7-1", "PR7-2"]);
+    expect(t.estado).toBe("aberta");
+  });
+
+  it("execuções do analista e do porteiro não contam como execuções do CI", () => {
+    const analise = { ...doCard("LAB12-2", 5), ref: { execucao: "900", tentativa: "1" } };
+    const ci = doPr("PR7-3", 70, { fase: "valida", participante: { tipo: "teste", nome: "backend" }, ref: { pr: "7", card: "LAB-12", execucao: "901", tentativa: "1" } });
+    const [t] = analisarTodas([doCard("LAB12-1", 0), analise, doPr("PR7-1", 60), ci], ORDEM, {});
+    expect([t.execucoes, t.passos.some((p) => p.novaExecucao)]).toEqual([1, false]);
+  });
+
+  it("sem evento do card, o PR fica como tarefa própria e o merge o encerra", () => {
+    const [t] = analisarTodas([doPr("PR7-1", 60), merge], ORDEM, { github: BASE + 200 * MIN });
+    expect([t.id, t.estado]).toEqual(["PR-7", "integrada"]);
+  });
+
+  it("PR sem ref.card não se junta a card nenhum", () => {
+    const tarefas = analisarTodas([doPr("PR7-1", 60, { ref: { pr: "7" } }), doCard("LAB12-1", 0)], ORDEM, {});
+    expect(tarefas.map((t) => t.id).sort()).toEqual(["LAB-12", "PR-7"]);
   });
 });
 

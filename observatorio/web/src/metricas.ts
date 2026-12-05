@@ -42,6 +42,7 @@ export interface AnaliseTarefa {
   esperaPorFase: Record<string, number>;
   retrabalhos: { de: string; para: string; passo: Passo }[];
   execucoes: number;
+  prs: string[]; // PRs ligados à tarefa (pelo `ref.pr` dos eventos do GitHub)
   estado: EstadoTarefa;
   faseAtual: string;
   paradaDesde?: number; // tarefas paradas ou abertas: fim do último evento
@@ -81,7 +82,9 @@ export function uniao(intervalos: [number, number][]): number {
   return total;
 }
 
-const chaveExecucao = (e: Evento) => (e.ref?.execucao ? `${e.ref.execucao}/${e.ref.tentativa ?? "1"}` : undefined);
+// Execução do CI: só eventos do GitHub. As execuções do analista e do porteiro não são tentativas do CI.
+const chaveExecucao = (e: Evento) =>
+  e.origem === "github" && e.ref?.execucao ? `${e.ref.execucao}/${e.ref.tentativa ?? "1"}` : undefined;
 
 export function analisarTarefa(eventos: Evento[], ordemFase: Record<string, number>, agora: number): AnaliseTarefa {
   const ordenados = ordenar(eventos);
@@ -124,7 +127,11 @@ export function analisarTarefa(eventos: Evento[], ordemFase: Record<string, numb
 
   const ultimo = passos[passos.length - 1];
   const referencia = ultimoATerminar ?? ultimo;
-  const fechamento = [...passos].reverse().find((p) => p.evento.fecha_tarefa)?.evento.fecha_tarefa;
+  // Tarefa de card com PR unido: merge e fechamento do PR são marcos do PR e não encerram o card.
+  const unida = ordenados.some((e) => e.origem === "github") && ordenados.some((e) => e.origem !== "github");
+  const fechamento = [...passos]
+    .reverse()
+    .find((p) => p.evento.fecha_tarefa && !(unida && p.evento.origem === "github"))?.evento.fecha_tarefa;
   let estado: EstadoTarefa;
   if (passos.some((p) => p.evento.simulacao)) estado = "simulacao";
   else if (fechamento) estado = fechamento;
@@ -150,7 +157,7 @@ export function analisarTarefa(eventos: Evento[], ordemFase: Record<string, numb
   for (const e of esperas) esperaPorFase[e.fase] = (esperaPorFase[e.fase] ?? 0) + e.ms;
   const ocupado = uniao(passos.map((p) => [Math.max(p.inicio, inicio), Math.min(p.fim, fim)] as [number, number]));
 
-  const primeiro = ordenados[0];
+  const primeiro = ordenados.find((e) => e.origem !== "github") ?? ordenados[0]; // título e link vêm do card, quando há
   return {
     id: primeiro.tarefa.id,
     titulo: primeiro.tarefa.titulo,
@@ -165,6 +172,7 @@ export function analisarTarefa(eventos: Evento[], ordemFase: Record<string, numb
       .filter((p) => p.retrabalho)
       .map((p) => ({ de: passos[p.indice - 1].evento.fase, para: p.evento.fase, passo: p })),
     execucoes: execucoes.size,
+    prs: [...new Set(ordenados.map((e) => e.ref?.pr).filter((pr): pr is string => Boolean(pr)))],
     estado,
     faseAtual: referencia.evento.fase,
     paradaDesde,
@@ -324,18 +332,28 @@ export function agregar(analises: AnaliseTarefa[]): Agregado {
   };
 }
 
-/** Agrupa os eventos por tarefa e analisa cada uma com o "agora" da sua fonte. */
+/**
+ * Agrupa os eventos por tarefa e analisa cada uma com o "agora" das suas fontes.
+ *
+ * Um evento do GitHub que traz `ref.card` (branch na convenção, do próprio repositório) junta-se à tarefa
+ * do card só quando existe algum evento desse card vindo da esteira; senão o PR aparece como tarefa própria.
+ */
 export function analisarTodas(
   eventos: Evento[],
   ordemFase: Record<string, number>,
   agoraPorOrigem: Partial<Record<Evento["origem"], number>>,
 ): AnaliseTarefa[] {
+  const cards = new Set(eventos.filter((e) => e.origem === "esteira").map((e) => e.tarefa.id));
   const grupos = new Map<string, Evento[]>();
   for (const e of eventos) {
-    const chave = `${e.origem}|${e.tarefa.id}`;
+    const card = e.origem === "github" ? e.ref?.card : undefined;
+    const chave = card && cards.has(card) ? `esteira|${card}` : `${e.origem}|${e.tarefa.id}`;
     (grupos.get(chave) ?? grupos.set(chave, []).get(chave)!).push(e);
   }
   return [...grupos.values()]
-    .map((lista) => analisarTarefa(lista, ordemFase, agoraPorOrigem[lista[0].origem] ?? Date.now()))
+    .map((lista) => {
+      const agoras = [...new Set(lista.map((e) => e.origem))].map((o) => agoraPorOrigem[o]).filter((a) => a !== undefined);
+      return analisarTarefa(lista, ordemFase, agoras.length ? Math.max(...(agoras as number[])) : Date.now());
+    })
     .sort((a, b) => b.inicio - a.inicio);
 }

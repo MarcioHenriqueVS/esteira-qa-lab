@@ -120,6 +120,7 @@ export function Tarefas({ analises, agregado, selecionada, eventoSelecionado, on
               <div>
                 <div className="sobretitulo">
                   <span className="mono">{selecionada.id}</span> · {selecionada.tipo} · {selecionada.origem}
+                  {selecionada.prs.length > 0 && selecionada.tipo !== "pr" && <> · PR {selecionada.prs.map((n) => `#${n}`).join(", ")}</>}
                   {selecionada.url && (
                     <> · <a href={selecionada.url} target="_blank" rel="noopener noreferrer">abrir ↗</a></>
                   )}

@@ -10,6 +10,18 @@
 - Testes saem dos critérios de aceite, não do código. Alterar uma asserção ou uma referência visual exige o motivo registrado no commit.
 - O oráculo é independente: o esperado vem do aceite, de exemplos aprovados ou de referência independente, nunca da função testada.
 
+## Implementação a partir de um card
+
+Decisão 0008. Vale para qualquer pessoa ou agente que implemente um card.
+
+- O contrato é o aceite confirmado no card do Linear: a seção `Aceite` da descrição, com o registro "Aceite confirmado" do porteiro. Card sem esse registro ainda não está pronto para implementar.
+- Um card por branch e por PR. A branch chama-se `LAB-<n>-descricao-curta`.
+- Ao começar, o card vai para In Progress.
+- Cada critério do aceite tem pelo menos um teste que o cita: `@pytest.mark.criterio("LAB-12", "C1")` no pytest; prefixo `[LAB-12 C1]` no título do teste, no Vitest e no Playwright.
+- Em defeito, a correção vem com um teste de regressão que falha sem ela. Confira isso antes de abrir o PR e diga no PR como conferiu.
+- Se o esperado mudar, não ajuste o teste por conta própria: o aceite é editado no card, que volta para Backlog e depois para Todo, para nova confirmação.
+- O PR segue o modelo de `.github/pull_request_template.md`. O aceite não é copiado para o PR.
+
 ## Evidência e esteira
 
 - O status de uma verificação vem de artefatos executados, nunca de afirmação do agente.
