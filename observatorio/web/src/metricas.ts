@@ -128,7 +128,7 @@ export function analisarTarefa(eventos: Evento[], ordemFase: Record<string, numb
   const ultimo = passos[passos.length - 1];
   const referencia = ultimoATerminar ?? ultimo;
   // Tarefa de card com PR unido: merge e fechamento do PR são marcos do PR e não encerram o card.
-  const unida = ordenados.some((e) => e.origem === "github") && ordenados.some((e) => e.origem !== "github");
+  const unida = ordenados.some((e) => e.origem === "github") && ordenados.some((e) => e.tarefa.tipo === "card");
   const fechamento = [...passos]
     .reverse()
     .find((p) => p.evento.fecha_tarefa && !(unida && p.evento.origem === "github"))?.evento.fecha_tarefa;
@@ -157,7 +157,8 @@ export function analisarTarefa(eventos: Evento[], ordemFase: Record<string, numb
   for (const e of esperas) esperaPorFase[e.fase] = (esperaPorFase[e.fase] ?? 0) + e.ms;
   const ocupado = uniao(passos.map((p) => [Math.max(p.inicio, inicio), Math.min(p.fim, fim)] as [number, number]));
 
-  const primeiro = ordenados.find((e) => e.origem !== "github") ?? ordenados[0]; // título e link vêm do card, quando há
+  // Título e link vêm do card, quando há; num PR sem card, do próprio PR.
+  const primeiro = ordenados.find((e) => e.tarefa.tipo === "card") ?? ordenados.find((e) => e.origem === "github") ?? ordenados[0];
   return {
     id: primeiro.tarefa.id,
     titulo: primeiro.tarefa.titulo,
@@ -343,11 +344,19 @@ export function analisarTodas(
   ordemFase: Record<string, number>,
   agoraPorOrigem: Partial<Record<Evento["origem"], number>>,
 ): AnaliseTarefa[] {
-  const cards = new Set(eventos.filter((e) => e.origem === "esteira").map((e) => e.tarefa.id));
+  const cards = new Set(eventos.filter((e) => e.origem === "esteira" && e.tarefa.tipo === "card").map((e) => e.tarefa.id));
+  // PR → card, pelo vínculo que o GitHub confirmou (branch na convenção, do próprio repositório).
+  const cardDoPr = new Map<string, string>();
+  for (const e of eventos) {
+    if (e.origem === "github" && e.ref?.pr && e.ref.card && cards.has(e.ref.card)) cardDoPr.set(e.ref.pr, e.ref.card);
+  }
   const grupos = new Map<string, Evento[]>();
   for (const e of eventos) {
-    const card = e.origem === "github" ? e.ref?.card : undefined;
-    const chave = card && cards.has(card) ? `esteira|${card}` : `${e.origem}|${e.tarefa.id}`;
+    // Evento da esteira sobre um PR (o check do aceite sem conseguir ler o card, por exemplo) segue o PR:
+    // vai para o card a que o PR já está ligado, ou para a tarefa do próprio PR.
+    const doPr = e.origem === "esteira" && e.tarefa.tipo === "pr";
+    const card = e.origem === "github" ? e.ref?.card : doPr && e.ref?.pr ? cardDoPr.get(e.ref.pr) : undefined;
+    const chave = card && cards.has(card) ? `esteira|${card}` : doPr ? `github|${e.tarefa.id}` : `${e.origem}|${e.tarefa.id}`;
     (grupos.get(chave) ?? grupos.set(chave, []).get(chave)!).push(e);
   }
   return [...grupos.values()]

@@ -1,7 +1,8 @@
 """Fonte esteira: eventos que os próprios jobs da esteira publicam como artefato.
 
-Só entram artefatos `eventos-<job>-<tentativa>` de execuções dos workflows `analista-card` e
-`porteiro-aceite` deste repositório, na `main`, disparadas por agenda ou manualmente. Cada artefato é
+Só entram artefatos `eventos-<job>-<tentativa>` de execuções dos workflows `analista-card`,
+`porteiro-aceite` e `aceite-do-pr` deste repositório, na `main`, disparadas por agenda,
+manualmente ou, no check do aceite, pela conclusão do `esteira`. Cada artefato é
 validado sozinho (contrato v1, origem, execução e tentativa); um artefato inválido é
 descartado com aviso e não atrapalha os demais. O que já foi baixado fica no cache local,
 então os eventos continuam visíveis depois que a execução sai da listagem recente.
@@ -18,17 +19,23 @@ from typing import Any, Dict, List, Tuple
 from observatorio.coletor.evento import EventoInvalido, fases_do_processo, validar_evento
 from observatorio.coletor.github import REPO, _gh_json
 
-WORKFLOWS = ("analista-card.yml", "porteiro-aceite.yml")
-DISPAROS = ("schedule", "workflow_dispatch")
-NOME = re.compile(r"eventos-(analise|publicacao|porteiro)-([0-9]+)")
+WORKFLOWS = ("analista-card.yml", "porteiro-aceite.yml", "aceite-do-pr.yml")
+DISPAROS = ("schedule", "workflow_dispatch", "workflow_run")
+NOME = re.compile(r"eventos-(analise|publicacao|porteiro|aceite)-([0-9]+)")
 PAGINAS = 3
 
 
-def _execucoes(repo: str) -> List[Dict[str, Any]]:
+def _execucoes(repo: str, avisos: List[str]) -> List[Dict[str, Any]]:
     todas: List[Dict[str, Any]] = []
     for workflow in WORKFLOWS:
         for pagina in range(1, PAGINAS + 1):
-            lote = _gh_json(["api", f"repos/{repo}/actions/workflows/{workflow}/runs?branch=main&per_page=100&page={pagina}"])
+            try:
+                lote = _gh_json(["api", f"repos/{repo}/actions/workflows/{workflow}/runs?branch=main&per_page=100&page={pagina}"])
+            except subprocess.CalledProcessError as erro:
+                if "404" not in (erro.stderr or ""):
+                    raise
+                avisos.append(f"O workflow {workflow} ainda não está na main.")  # durante a implantação de uma fase
+                break
             todas.extend(lote["workflow_runs"])
             if len(lote["workflow_runs"]) < 100:
                 break
@@ -77,7 +84,7 @@ def _eventos_do_artefato(arquivo: Path, execucao: str, tentativa: str, fases: Li
 def coletar_esteira(cache: Path, repo: str = REPO) -> Tuple[List[Dict[str, Any]], List[str]]:
     avisos: List[str] = []
     fases = fases_do_processo()
-    for execucao in _execucoes(repo):
+    for execucao in _execucoes(repo, avisos):
         pasta = cache / str(execucao["id"])
         marcador = pasta / "coletado.json"
         estado = json.loads(marcador.read_text()) if marcador.exists() else {}

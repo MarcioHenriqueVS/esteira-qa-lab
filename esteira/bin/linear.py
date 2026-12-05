@@ -34,6 +34,13 @@ UUIDS = {  # campo → variável do repositório, entregue ao passo como variáv
 }
 
 
+def card_da_branch(branch: str) -> str | None:
+    """Card de uma branch na convenção da decisão 0008 (LAB-<n>-descricao-curta), ou None."""
+    time = json.loads(CONFIG.read_text(encoding="utf-8"))["time"]
+    achado = re.fullmatch(rf"({re.escape(time)}-[0-9]{{1,6}})-[a-z0-9]+(?:-[a-z0-9]+)*", branch or "")
+    return achado.group(1) if achado else None
+
+
 def config() -> dict[str, str]:
     """Workspace e time do arquivo versionado; UUIDs esperados das variáveis do repositório (vazio = ainda não fixado)."""
     fixo = json.loads(CONFIG.read_text(encoding="utf-8"))

@@ -134,6 +134,25 @@ describe("card e PR na mesma tarefa", () => {
     expect([t.id, t.estado]).toEqual(["PR-7", "integrada"]);
   });
 
+  it("check do aceite de um PR sem card fica na tarefa do PR, que o merge encerra", () => {
+    const check: Evento = {
+      ...ev("ACEITE-1", "valida", "bot", 80, 81, "inconclusivo"), origem: "esteira",
+      tarefa: { id: "PR-7", titulo: "PR #7", tipo: "pr" }, ref: { pr: "7", execucao: "950", tentativa: "1" },
+    };
+    const semCard = { ref: { pr: "7" } };
+    const [t] = analisarTodas([doPr("PR7-1", 60, semCard), check, doPr("PR7-2", 90, { ...semCard, fase: "integra", fecha_tarefa: "integrada" })], ORDEM, {});
+    expect([t.id, t.titulo, t.passos.length, t.estado, t.execucoes]).toEqual(["PR-7", "Reserva", 3, "integrada", 0]);
+  });
+
+  it("check do aceite que não leu o card segue o PR até o card a que ele já está ligado", () => {
+    const check: Evento = {
+      ...ev("ACEITE-2", "valida", "bot", 80, 81, "inconclusivo"), origem: "esteira",
+      tarefa: { id: "PR-7", titulo: "PR #7", tipo: "pr" }, ref: { pr: "7", execucao: "951", tentativa: "1" },
+    };
+    const tarefas = analisarTodas([doCard("LAB12-1", 0), doPr("PR7-1", 60), check], ORDEM, {});
+    expect(tarefas.map((t) => [t.id, t.passos.length])).toEqual([["LAB-12", 3]]);
+  });
+
   it("PR sem ref.card não se junta a card nenhum", () => {
     const tarefas = analisarTodas([doPr("PR7-1", 60, { ref: { pr: "7" } }), doCard("LAB12-1", 0)], ORDEM, {});
     expect(tarefas.map((t) => t.id).sort()).toEqual(["LAB-12", "PR-7"]);
