@@ -4,6 +4,10 @@
 - Este é um laboratório: o objetivo é aprender e medir. Registre o que for tentado em `docs/experimentos/`, inclusive o que não funcionou.
 - Nunca traga código, dados ou segredos de sistemas reais para cá. Dados de teste são sempre sintéticos.
 
+## Guias de implementação
+
+- Código do app segue `docs/guias/frontend.md` (React + Vite) e `docs/guias/backend.md` (FastAPI + PostgreSQL). Cada regra tem um ID (`FE-n`, `BE-n`) e uma forma de conferir; a revisão de uma mudança aponta o ID da regra violada.
+
 ## Contrato e testes
 
 - **Aceite antes da implementação.** Cada fatia tem o aceite em `docs/aceites/` (ou no card do Linear, quando existir). Mudança no resultado esperado gera nova revisão do aceite.
