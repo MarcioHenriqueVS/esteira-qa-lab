@@ -13,6 +13,7 @@ Configuração versionada da esteira, separada por tipo de regra:
   - `aceite_pr.py` e `github_api.py` são o check do aceite do PR (decisão 0009): conferem a execução da esteira pela API, leem a evidência como dado, leem o card e publicam o status `aceite`;
   - `conflito.py` é a coleta do check de resolução de conflito, e `conflito_pr.py` o lado confiável dele: lê a coleta como dado, confere as confirmações `/conferi` e publica o status `conflito` e o comentário único (decisão 0010);
   - `agente_pr.py` é o agente consultivo do PR: explica os itens do conflito e tria a falha do CI (decisão 0011);
+  - `verificador.py`, `roteiro.py` e `navegador.py` são o verificador independente (decisão 0012): o agente escreve o roteiro, o navegador o executa no preview isolado (`esteira/verificador/`) e o publicador julga e publica no card;
   - `linear_permissoes.py` é o exercício de permissões das chaves do Linear (decisão 0005).
 - `agentes/`: instruções, formato da saída, modelo e limites de cada agente. Hoje: `analista-card/`. Mudança exige requalificação.
 - `modelos/`: modelos de documento da esteira, como o do aceite (`aceite.md`).

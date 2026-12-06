@@ -1,0 +1,80 @@
+# Preview da candidata para o verificador independente (decisão 0012).
+# Este arquivo é da main: a candidata entra só pelos contextos de build. Todos os contêineres,
+# inclusive o navegador, ficam numa rede interna, sem saída para fora e sem porta no host.
+# Nenhum segredo entra aqui: a senha da semente e o segredo do JWT são gerados a cada execução.
+name: verificador
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: lab
+      POSTGRES_DB: lab
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lab -d lab"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks: [preview]
+
+  api:
+    build:
+      context: ${CANDIDATA:?}/app/backend
+      args:
+        BUILD_SHA: ${SHA:?}
+    environment:
+      LAB_DATABASE_URL: postgresql+psycopg://lab:lab@db:5432/lab
+      LAB_JWT_SEGREDO: ${LAB_JWT_SEGREDO:?}
+      LAB_SENHA_SEED: ${LAB_SENHA_SEED:?}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [preview]
+
+  web:
+    build:
+      context: ${CANDIDATA:?}/app/frontend
+      args:
+        BUILD_SHA: ${SHA:?}
+    depends_on:
+      - api
+    networks: [preview]
+
+  # O navegador e o executor do roteiro são da main; só leem os controles e o roteiro e só
+  # escrevem o resultado.
+  navegador:
+    build:
+      context: ${CONTROLES:?}/esteira/verificador
+    profiles: [verificar]
+    working_dir: /controles
+    command: ["python3", "/controles/navegador.py"]
+    environment:
+      SHA: ${SHA:?}
+      LAB_SENHA_SEED: ${LAB_SENHA_SEED:?}
+      RUN_ID: ${RUN_ID:?}
+      RUN_ATTEMPT: ${RUN_ATTEMPT:?}
+      VERIFICADOR_CONFIG: /config/config.json
+    volumes:
+      - ${CONTROLES:?}/esteira/bin:/controles:ro
+      - ${CONTROLES:?}/esteira/agentes/verificador:/config:ro
+      - ${ROTEIRO:?}:/roteiro:ro
+      - ${SAIDA:?}:/saida
+    depends_on:
+      - web
+    # Sem privilégios: usuário comum da imagem, nenhuma capability, raiz só de leitura.
+    user: pwuser
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp", "/home/pwuser"]
+    networks: [preview]
+
+networks:
+  preview:
+    # Sem saída para fora e, com o gateway isolado, sem endereço da bridge no host:
+    # os contêineres não alcançam serviços que o runner escute.
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+      com.docker.network.bridge.gateway_mode_ipv6: isolated

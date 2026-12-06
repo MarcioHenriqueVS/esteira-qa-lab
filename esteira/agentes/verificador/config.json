@@ -1,0 +1,59 @@
+{
+  "versao": "2026-12-05.1",
+  "sdk": "anthropic==2.15.0",
+  "modelo": "claude-opus-5-5",
+  "esforco": "medium",
+  "max_tokens": 16000,
+  "preco_usd_por_mtok": {
+    "claude-opus-5-5": {
+      "entrada": 4.0,
+      "saida": 20.0
+    }
+  },
+  "limite_segundos": 420,
+  "estado_gatilho": {
+    "nome": "Ready to test",
+    "tipo": "started"
+  },
+  "estados_publicacao": [
+    "Ready to test",
+    "In Testing (QA)"
+  ],
+  "teto_por_card": 5,
+  "prazo_prontidao_segundos": 150,
+  "login": {
+    "rotulo_email": "E-mail",
+    "rotulo_senha": "Senha",
+    "botao": "Entrar",
+    "caminho_api": "/api/auth/login"
+  },
+  "perfis": {
+    "operador_alfa": {
+      "email": "ana@alfa.example",
+      "descricao": "Ana Operadora, perfil operador, empresa Kits Alfa"
+    },
+    "consulta_alfa": {
+      "email": "caio@alfa.example",
+      "descricao": "Caio Consulta, perfil consulta, empresa Kits Alfa"
+    },
+    "operador_beta": {
+      "email": "bia@beta.example",
+      "descricao": "Bia Operadora, perfil operador, empresa Kits Beta"
+    },
+    "consulta_beta": {
+      "email": "davi@beta.example",
+      "descricao": "Davi Consulta, perfil consulta, empresa Kits Beta"
+    }
+  },
+  "contexto": {
+    "com_conteudo": [
+      "app/frontend/src/**/*.tsx",
+      "app/frontend/src/**/*.ts",
+      "app/backend/src/**/*.py"
+    ],
+    "sem_testes": true,
+    "max_bytes_por_arquivo": 30000,
+    "max_bytes_total": 150000
+  },
+  "navegador_sandbox": false
+}

@@ -1,0 +1,291 @@
+# Fase 7 do processo: o verificador independente (decisão 0012).
+# O gesto humano é mover o card para "Ready to test". Cada job tem uma credencial só:
+#   descobrir (Linear leitura) → reservar (publicador) → roteirizar (Linear leitura + modelo)
+#   → executar (nenhuma chave: preview e navegador numa rede interna) → publicar (publicador).
+# O código da candidata só roda no job executar, que não tem segredo nenhum.
+# Agenda: liga com a variável do repositório VERIFICADOR_AGENDA=ligada; o disparo manual escolhe o card.
+name: verificador
+
+on:
+  workflow_dispatch:
+    inputs:
+      card:
+        description: "Card do time LAB em Ready to test (ex.: LAB-5). Vazio: o próximo da coluna."
+        type: string
+        default: ""
+      repetir:
+        description: "Verificar de novo a mesma versão e o mesmo aceite (conta no teto do card)"
+        type: boolean
+        default: false
+  schedule:
+    - cron: "7-59/10 * * * *"
+
+permissions:
+  contents: read
+
+# Uma verificação por vez: a reserva e o relatório nunca concorrem.
+concurrency:
+  group: verificador
+  cancel-in-progress: false
+
+env:
+  RUN_ID: ${{ github.run_id }}
+  RUN_ATTEMPT: ${{ github.run_attempt }}
+  LINEAR_WORKSPACE_UUID: ${{ vars.LINEAR_WORKSPACE_UUID }}
+  LINEAR_TIME_UUID: ${{ vars.LINEAR_TIME_UUID }}
+  LINEAR_PUBLICADOR_USUARIO_UUID: ${{ vars.LINEAR_PUBLICADOR_USUARIO_UUID }}
+  LINEAR_CARD_DESCARTAVEL_UUID: ${{ vars.LINEAR_CARD_DESCARTAVEL_UUID }}
+
+jobs:
+  descobrir:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.VERIFICADOR_AGENDA == 'ligada')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: agentes
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      ha_card: ${{ steps.descobrir.outputs.ha_card }}
+      card: ${{ steps.descobrir.outputs.card }}
+      card_uuid: ${{ steps.descobrir.outputs.card_uuid }}
+      pr: ${{ steps.descobrir.outputs.pr }}
+      sha: ${{ steps.descobrir.outputs.sha }}
+      contrato: ${{ steps.descobrir.outputs.contrato }}
+      execucao: ${{ steps.descobrir.outputs.execucao }}
+      tentativa: ${{ steps.descobrir.outputs.tentativa }}
+    steps:
+      - name: Baixar a main
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Preparar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Escolher o card e conferir a versão
+        id: descobrir
+        env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          CARD: ${{ inputs.card }}
+          REPETIR: ${{ inputs.repetir }}
+        run: python3 esteira/bin/verificador.py descobrir
+
+  reservar:
+    needs: descobrir
+    if: needs.descobrir.outputs.ha_card == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: publicador
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      reservado: ${{ steps.reservar.outputs.reservado }}
+    steps:
+      - name: Baixar a main
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Preparar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Reservar a verificação no card
+        id: reservar
+        env:
+          LINEAR_API_KEY_PUBLICADOR: ${{ secrets.LINEAR_API_KEY_PUBLICADOR }}
+          GH_TOKEN: ${{ github.token }}
+          CARD: ${{ needs.descobrir.outputs.card }}
+          CARD_UUID: ${{ needs.descobrir.outputs.card_uuid }}
+          PR: ${{ needs.descobrir.outputs.pr }}
+          SHA_CANDIDATA: ${{ needs.descobrir.outputs.sha }}
+          CONTRATO: ${{ needs.descobrir.outputs.contrato }}
+          ESTEIRA_EXECUCAO: ${{ needs.descobrir.outputs.execucao }}
+          ESTEIRA_TENTATIVA: ${{ needs.descobrir.outputs.tentativa }}
+          REPETIR: ${{ inputs.repetir }}
+        run: python3 esteira/bin/verificador.py reservar
+
+  # O agente lê o aceite e o código da candidata como texto e escreve o roteiro. O roteiro é público
+  # por desenho (localizadores, textos de interface, dados sintéticos e códigos; nada da prosa do card)
+  # e segue como artefato; o hash dele segue como saída do job e amarra o que o publicador vai ler.
+  roteirizar:
+    needs: [descobrir, reservar]
+    if: needs.reservar.outputs.reservado == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: agentes
+    outputs:
+      roteiro: ${{ steps.roteirizar.outputs.roteiro }}
+      falha: ${{ steps.roteirizar.outputs.falha }}
+    steps:
+      - name: Baixar a main
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Baixar a candidata (só leitura, nada dela é executado)
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.descobrir.outputs.sha }}
+          path: candidata
+          persist-credentials: false
+      - name: Preparar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Instalar o SDK do modelo
+        run: |
+          sdk="$(python3 -c "import json; print(json.load(open('esteira/agentes/verificador/config.json'))['sdk'])")"
+          python3 -m pip install --quiet --disable-pip-version-check "$sdk"
+      - name: Escrever o roteiro
+        id: roteirizar
+        env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CARD: ${{ needs.descobrir.outputs.card }}
+          CARD_UUID: ${{ needs.descobrir.outputs.card_uuid }}
+          PR: ${{ needs.descobrir.outputs.pr }}
+          SHA_CANDIDATA: ${{ needs.descobrir.outputs.sha }}
+          CONTRATO: ${{ needs.descobrir.outputs.contrato }}
+          ESTEIRA_EXECUCAO: ${{ needs.descobrir.outputs.execucao }}
+          ESTEIRA_TENTATIVA: ${{ needs.descobrir.outputs.tentativa }}
+        run: python3 esteira/bin/verificador.py roteirizar --candidata candidata --saida saida
+      - name: Entregar o roteiro ao executor
+        if: steps.roteirizar.outputs.roteiro != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: roteiro-${{ github.run_attempt }}
+          path: saida/roteiro.json
+          if-no-files-found: error
+      - name: Publicar os eventos
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: eventos-roteiro-${{ github.run_attempt }}
+          path: saida/eventos.json
+          if-no-files-found: ignore
+
+  # O único job que roda código da candidata: sem environment, sem segredo, token só de leitura.
+  # Build com rede (dependências); preview e navegador numa rede interna, sem saída e sem porta no host.
+  executar:
+    needs: [descobrir, roteirizar]
+    if: needs.roteirizar.outputs.roteiro != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      SHA: ${{ needs.descobrir.outputs.sha }}
+    steps:
+      - name: Baixar a main (controles, compose e executor)
+        uses: actions/checkout@v7
+        with:
+          path: controles
+          persist-credentials: false
+      - name: Baixar a candidata
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+          path: candidata
+          persist-credentials: false
+      - name: Baixar o roteiro desta tentativa
+        uses: actions/download-artifact@v8
+        with:
+          name: roteiro-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/roteiro
+      - name: Preparar as pastas e as credenciais efêmeras (mascaradas)
+        run: |
+          mkdir -p "$RUNNER_TEMP/saida"
+          chmod 777 "$RUNNER_TEMP/saida"  # o navegador roda com o usuário comum da imagem
+          senha="$(openssl rand -base64 24)"
+          segredo="$(openssl rand -hex 32)"
+          echo "::add-mask::$senha"
+          echo "::add-mask::$segredo"
+          {
+            echo "LAB_SENHA_SEED=$senha"
+            echo "LAB_JWT_SEGREDO=$segredo"
+            echo "CANDIDATA=$GITHUB_WORKSPACE/candidata"
+            echo "CONTROLES=$GITHUB_WORKSPACE/controles"
+            echo "ROTEIRO=$RUNNER_TEMP/roteiro"
+            echo "SAIDA=$RUNNER_TEMP/saida"
+          } >> "$GITHUB_ENV"
+      # A imagem do navegador sai da main antes de qualquer build da candidata; antes de rodar,
+      # confere que é a mesma imagem.
+      - name: Construir o navegador (main)
+        run: |
+          docker compose -f controles/esteira/verificador/compose.yml --profile verificar build --quiet navegador
+          echo "NAVEGADOR_ID=$(docker image inspect verificador-navegador -f '{{.Id}}')" >> "$GITHUB_ENV"
+      - name: Construir a candidata
+        run: docker compose -f controles/esteira/verificador/compose.yml build --quiet api web
+      - name: Subir o preview na rede interna
+        run: |
+          docker compose -f controles/esteira/verificador/compose.yml up -d --wait db api web
+          rede="$(docker network inspect verificador_preview -f '{{.Internal}} {{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}')"
+          echo "rede do preview: $rede"
+          if [ "$rede" != "true isolated" ]; then
+            echo "::error::a rede do preview não está interna e isolada"
+            exit 1
+          fi
+      - name: Executar o roteiro
+        run: |
+          if [ "$(docker image inspect verificador-navegador -f '{{.Id}}')" != "$NAVEGADOR_ID" ]; then
+            echo "::error::a imagem do navegador mudou depois do build da candidata"
+            exit 1
+          fi
+          docker compose -f controles/esteira/verificador/compose.yml --profile verificar run --rm navegador < /dev/null
+      - name: Derrubar o preview
+        if: always()
+        run: docker compose -f controles/esteira/verificador/compose.yml --profile verificar down -v --remove-orphans
+      - name: Publicar o resultado
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: resultado-verificador-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/saida/resultado.json
+          if-no-files-found: ignore
+
+  # Roda também quando o roteiro ou a execução falharam: troca a reserva pelo relatório ou pelo aviso.
+  publicar:
+    needs: [descobrir, reservar, roteirizar, executar]
+    if: ${{ always() && needs.reservar.outputs.reservado == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: publicador
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - name: Baixar a main
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Preparar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Conferir o resultado e publicar o relatório no card
+        env:
+          LINEAR_API_KEY_PUBLICADOR: ${{ secrets.LINEAR_API_KEY_PUBLICADOR }}
+          GH_TOKEN: ${{ github.token }}
+          CARD: ${{ needs.descobrir.outputs.card }}
+          CARD_UUID: ${{ needs.descobrir.outputs.card_uuid }}
+          PR: ${{ needs.descobrir.outputs.pr }}
+          SHA_CANDIDATA: ${{ needs.descobrir.outputs.sha }}
+          CONTRATO: ${{ needs.descobrir.outputs.contrato }}
+          ESTEIRA_EXECUCAO: ${{ needs.descobrir.outputs.execucao }}
+          ESTEIRA_TENTATIVA: ${{ needs.descobrir.outputs.tentativa }}
+          ROTEIRO_HASH: ${{ needs.roteirizar.outputs.roteiro }}
+          FALHA_ROTEIRO: ${{ needs.roteirizar.outputs.falha || needs.roteirizar.result }}
+        # O roteiro e o resultado são lidos pela API, em memória e com limite de tamanho.
+        run: python3 esteira/bin/verificador.py publicar --saida saida
+      - name: Publicar os eventos
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: eventos-verificador-${{ github.run_attempt }}
+          path: saida/eventos.json
+          if-no-files-found: ignore
