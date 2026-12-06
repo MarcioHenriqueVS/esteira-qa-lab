@@ -1,5 +1,5 @@
 // Gargalos: onde as tarefas esperam, falham e voltam (O7).
-import { duracao, porcento, ROTULO_ESTADO, ROTULO_RESULTADO } from "../formato";
+import { dolares, duracao, porcento, ROTULO_ESTADO, ROTULO_RESULTADO, textoCusto, textoTokens } from "../formato";
 import { ESTADOS_FECHADOS, estatistica, TIPOS, type Agregado, type AnaliseTarefa } from "../metricas";
 import { FASES, NOME_FASE, NOME_PARTICIPANTE } from "../processo";
 import type { Resultado } from "../tipos";
@@ -25,6 +25,10 @@ export function Gargalos({ analises, agregado, onTarefa }: Props) {
   );
   const maiorEspera = Math.max(1, agregado.esperaSemDono, ...TIPOS.map((t) => agregado.porParticipante[t].espera));
   const porId = new Map(analises.map((t) => [t.id, t]));
+  // A média só usa tarefas com o custo completo: nenhuma chamada sem estimativa.
+  const completas = tarefas.filter((t) => t.custoIa.chamadas > 0 && t.custoIa.semEstimativa === 0);
+  const mediaCompletas = completas.length ? completas.reduce((s, t) => s + t.custoIa.usd, 0) / completas.length : 0;
+  const fasesComCusto = FASES.filter((f) => agregado.custoPorFase[f.id]);
   const irPara = (id: string) => {
     const t = porId.get(id);
     if (t) onTarefa(chaveTarefa(t));
@@ -38,6 +42,13 @@ export function Gargalos({ analises, agregado, onTarefa }: Props) {
         <div className="kpi alerta"><strong>{agregado.abertas.length}</strong><span>abertas agora</span></div>
         <div className="kpi"><strong>{duracao(leadTime.mediana)}</strong><span>lead time mediano das fechadas (p90 {duracao(leadTime.p90)})</span></div>
         <div className="kpi"><strong>{porcento(ocioso, total)}</strong><span>do lead time sem nenhuma atividade</span></div>
+        <div className="kpi">
+          <strong>{agregado.custoIa.chamadas ? textoCusto(agregado.custoIa) : dolares(0)}</strong>
+          <span>
+            de IA em {agregado.custoIa.chamadas} chamada(s) ao modelo
+            {completas.length ? `; ${dolares(mediaCompletas)} por tarefa com custo completo (${completas.length})` : ""}
+          </span>
+        </div>
       </div>
 
       <section className="bloco">
@@ -209,7 +220,9 @@ export function Gargalos({ analises, agregado, onTarefa }: Props) {
             <p className="suave">Nenhum agente nos dados filtrados.</p>
           ) : (
             <table className="tabela">
-              <thead><tr><th>Agente</th><th>Eventos</th><th>Útil</th><th>Não útil</th><th>Útil (%)</th></tr></thead>
+              <thead>
+                <tr><th>Agente</th><th>Eventos</th><th>Útil</th><th>Não útil</th><th>Útil (%)</th><th>Chamadas</th><th>Custo de IA</th><th>Por chamada</th><th>Tokens (entrada / saída)</th></tr>
+              </thead>
               <tbody>
                 {agregado.agentes.map((a) => (
                   <tr key={a.nome}>
@@ -218,10 +231,23 @@ export function Gargalos({ analises, agregado, onTarefa }: Props) {
                     <td>{a.util}</td>
                     <td className={a.naoUtil ? "texto-alerta" : ""}>{a.naoUtil}</td>
                     <td>{porcento(a.util, a.util + a.naoUtil)}</td>
+                    <td>{a.custo.chamadas}</td>
+                    <td>{textoCusto(a.custo)}</td>
+                    <td>{a.custo.chamadas > a.custo.semEstimativa ? dolares(a.custo.usd / (a.custo.chamadas - a.custo.semEstimativa)) : "—"}</td>
+                    <td>{textoTokens(a.custo)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          )}
+          <p className="suave">
+            Custo de IA: só as chamadas ao modelo, pela tabela de preços de cada agente; minutos do GitHub Actions não entram.
+            "+" indica soma parcial: há chamadas sem estimativa (sem resposta, fallback, recusa ou modelo sem preço), que contam em chamadas mas não em dólares.
+          </p>
+          {fasesComCusto.length > 0 && (
+            <p className="suave">
+              Por fase: {fasesComCusto.map((f) => `${f.nome} ${textoCusto(agregado.custoPorFase[f.id])}`).join(" · ")}
+            </p>
           )}
         </section>
       </div>

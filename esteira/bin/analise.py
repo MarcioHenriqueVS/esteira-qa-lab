@@ -340,7 +340,7 @@ def renderizar_falha(codigo: str, ctx: dict[str, Any]) -> str:
 
 def evento(ident: str, card: dict[str, Any], tipo: str, nome: str, acao: str, resultado: str, inicio: str, fim: str,
            *, motivo: str | None = None, aguarda: dict[str, str] | None = None, evidencias: list[dict[str, str]] | None = None,
-           ref: dict[str, str] | None = None, modo: str | None = None) -> dict[str, Any]:
+           ref: dict[str, str] | None = None, modo: str | None = None, custo: dict[str, Any] | None = None) -> dict[str, Any]:
     participante = {"tipo": tipo, "nome": nome}
     if modo:
         participante["modo"] = modo
@@ -353,4 +353,6 @@ def evento(ident: str, card: dict[str, Any], tipo: str, nome: str, acao: str, re
     }
     if aguarda:
         saida["aguarda"] = aguarda
+    if custo:
+        saida["custo"] = custo
     return saida

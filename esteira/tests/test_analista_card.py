@@ -275,6 +275,9 @@ class TestFluxo(unittest.TestCase):
         self.assertEqual([(e["participante"]["tipo"], e["resultado"]) for e in eventos],
                          [("humano", "info"), ("agente", "ok"), ("bot", "ok"), ("bot", "ok")])
         self.assertEqual({e["tarefa"]["id"] for e in eventos}, {"LAB-5"})
+        custo = eventos[1]["custo"]  # só o evento do agente leva o custo da chamada ao modelo
+        self.assertEqual((custo["modelo"], custo["tokens_entrada"], custo["tokens_saida"]), ("modelo-x", 1000, 500))
+        self.assertEqual([e for e in eventos if "custo" in e], [eventos[1]])
         self.assertEqual(self.rodar("descobrir", card="", privado=str(self.privado)), 0)
         self.assertFalse((self.saida / "nada").exists())
         self.assertIsNone(an.escolher([self.falso.card], ["backlog"], AUTOR))
@@ -441,6 +444,22 @@ class TestLinear(unittest.TestCase):
         self.assertEqual(analista_card.custo_estimado(cfg, {"modelo": "modelo-x", "uso": uso}), 6.0)
         self.assertIsNone(analista_card.custo_estimado(cfg, {"modelo": "modelo-x", "uso": uso, "fallback": True}))
         self.assertIsNone(analista_card.custo_estimado(cfg, {"modelo": "outro", "uso": uso}))
+
+    def test_custo_da_chamada_para_o_observatorio(self):
+        cfg = {"modelo": "modelo-x", "preco_usd_por_mtok": {"modelo-x": {"entrada": 4.0, "saida": 20.0}}}
+        uso = {"entrada": 1234, "saida": 567}
+        self.assertEqual(analista_card.custo_da_chamada(cfg, {"modelo": "modelo-x", "uso": uso}),
+                         {"modelo": "modelo-x", "tokens_entrada": 1234, "tokens_saida": 567, "usd": 0.016276, "sem_preco": None})
+        casos = {"fallback": {"modelo": "modelo-x", "uso": uso, "fallback": True},
+                 "recusa": {"modelo": "modelo-x", "uso": uso, "erro": "parou-refusal"},
+                 "modelo-sem-preco": {"modelo": "outro", "uso": uso}}
+        for motivo, resultado in casos.items():
+            custo = analista_card.custo_da_chamada(cfg, resultado)
+            self.assertEqual((custo["usd"], custo["sem_preco"], custo["tokens_entrada"]), (None, motivo, 1234), motivo)
+        # Erro ou tempo esgotado: a chamada conta, com tokens e custo desconhecidos.
+        self.assertEqual(analista_card.custo_da_chamada(cfg, {"erro": "sem-conexao", "detalhe": "x"}),
+                         {"modelo": "modelo-x", "tokens_entrada": None, "tokens_saida": None, "usd": None, "sem_preco": "sem-resposta"})
+        self.assertIsNone(analista_card.custo_da_chamada(cfg, {}))  # sem chamada
 
 
 if __name__ == "__main__":

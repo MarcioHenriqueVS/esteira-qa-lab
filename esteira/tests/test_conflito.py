@@ -566,6 +566,7 @@ class TestAgente(unittest.TestCase):
         evento = json.loads((saida / "eventos.json").read_text())[0]
         self.assertEqual((evento["participante"], evento["resultado"], evento["tarefa"]["id"]),
                          ({"tipo": "agente", "nome": "agente do PR", "modo": "nuvem"}, "ok", "PR-7"))
+        self.assertEqual(evento["custo"], {"modelo": "claude-opus-5-5", "tokens_entrada": 10, "tokens_saida": 5, "usd": 0.00014, "sem_preco": None})
         ruim = json.loads((self.chamar(agente_pr.triar, pacote, "pacote-falha.json", {"analise": {**TRIAGEM, "testes": ["inventado"]}}) / "triagem.json").read_text())
         self.assertEqual((ruim["manifesto"]["falha"], ruim["triagem"]), ("conferencia", None))
 

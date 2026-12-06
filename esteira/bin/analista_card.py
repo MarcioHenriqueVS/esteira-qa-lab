@@ -146,12 +146,38 @@ def chamar_modelo(cfg: dict[str, Any], instrucoes: str, mensagem: str, schema: d
 
 
 def custo_estimado(cfg: dict[str, Any], resultado: dict[str, Any]) -> float | None:
-    """Estimativa pelo preço do modelo que respondeu; sem estimativa se houve fallback ou o modelo não tem preço."""
-    precos = cfg["preco_usd_por_mtok"].get(resultado.get("modelo", ""))
+    """Estimativa em dólares da chamada: a mesma do evento do observatório (ver `custo_da_chamada`)."""
+    return (custo_da_chamada(cfg, resultado) or {}).get("usd")
+
+
+def custo_da_chamada(cfg: dict[str, Any], resultado: dict[str, Any]) -> dict[str, Any] | None:
+    """Custo de IA de uma chamada ao modelo, para o evento do observatório: modelo, tokens e a estimativa em dólares.
+
+    `usd` só sai quando o preço é conhecido; senão fica nulo e `sem_preco` diz por quê:
+    - `sem-resposta`: erro ou tempo esgotado sem resposta (o pedido pode ter sido processado; tokens desconhecidos);
+    - `fallback`: outro modelo respondeu; tentativas anteriores podem ser cobradas à parte e os tokens são só os da resposta final;
+    - `recusa`: a cobrança de uma recusa depende da categoria;
+    - `modelo-sem-preco`: o modelo que respondeu não tem preço na configuração.
+    Devolve None só quando não houve chamada.
+    """
+    modelo = str(resultado.get("modelo", cfg.get("modelo", "")))[:80]
     uso = resultado.get("uso")
-    if not precos or not uso or resultado.get("fallback"):
-        return None
-    return round((uso["entrada"] * precos["entrada"] + uso["saida"] * precos["saida"]) / 1_000_000, 4)
+    if not isinstance(uso, dict):
+        if "erro" not in resultado:
+            return None
+        return {"modelo": modelo, "tokens_entrada": None, "tokens_saida": None, "usd": None, "sem_preco": "sem-resposta"}
+    precos = cfg["preco_usd_por_mtok"].get(resultado.get("modelo", ""))
+    if resultado.get("fallback"):
+        sem_preco = "fallback"
+    elif resultado.get("erro") == "parou-refusal":
+        sem_preco = "recusa"
+    elif not precos:
+        sem_preco = "modelo-sem-preco"
+    else:
+        sem_preco = None
+    usd = None if sem_preco else round((uso["entrada"] * precos["entrada"] + uso["saida"] * precos["saida"]) / 1_000_000, 6)
+    return {"modelo": modelo, "tokens_entrada": int(uso["entrada"]), "tokens_saida": int(uso["saida"]), "usd": usd,
+            "sem_preco": sem_preco}
 
 
 def analisar(args: argparse.Namespace) -> int:
@@ -189,7 +215,7 @@ def analisar(args: argparse.Namespace) -> int:
         f"analise-{e['execucao']}-{e['tentativa']}", card, "agente", "analista do card",
         "Analisa o card e rascunha o aceite", "inconclusivo" if falha == "modelo" else "ok", inicio, fim,
         motivo=resultado.get("erro"), modo="nuvem", evidencias=evidencia, ref=ref,
-        aguarda={"tipo": "bot", "nome": "publicador"}))
+        aguarda={"tipo": "bot", "nome": "publicador"}, custo=custo_da_chamada(cfg, resultado)))
     if falha != "modelo":
         eventos.append(an.evento(
             f"conferencia-{e['execucao']}-{e['tentativa']}", card, "bot", "conferência da análise",

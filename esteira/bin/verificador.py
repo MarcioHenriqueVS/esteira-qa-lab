@@ -29,7 +29,7 @@ import analise as an
 import github_api as gh
 import linear
 import roteiro as rt
-from analista_card import REPO, agora, chamar_modelo, custo_estimado, execucao, gravar, saida_do_passo, url_execucao
+from analista_card import REPO, agora, chamar_modelo, custo_da_chamada, custo_estimado, execucao, gravar, saida_do_passo, url_execucao
 
 RAIZ = Path(__file__).resolve().parents[2]
 AGENTE = RAIZ / "esteira" / "agentes" / "verificador"
@@ -278,8 +278,9 @@ def fontes_da_candidata(raiz: Path, cfg: dict[str, Any]) -> list[dict[str, str]]
 
 
 def _evento(ident: str, card: dict[str, Any], tipo: str, nome: str, acao: str, resultado: str, inicio: str, motivo: str | None,
-            ref: dict[str, str], aguarda: dict[str, str] | None = None, modo: str | None = None) -> dict[str, Any]:
-    evento = an.evento(ident, card, tipo, nome, acao, resultado, inicio, agora(), motivo=motivo, aguarda=aguarda, ref=ref, modo=modo,
+            ref: dict[str, str], aguarda: dict[str, str] | None = None, modo: str | None = None,
+            custo: dict[str, Any] | None = None) -> dict[str, Any]:
+    evento = an.evento(ident, card, tipo, nome, acao, resultado, inicio, agora(), motivo=motivo, aguarda=aguarda, ref=ref, modo=modo, custo=custo,
                        evidencias=[{"rotulo": "execução do verificador", "url": url_execucao()}])
     evento["fase"] = "verifica"
     return evento
@@ -296,7 +297,7 @@ def roteirizar(args: argparse.Namespace) -> int:
     e = execucao()
     ref = {"execucao": e["execucao"], "tentativa": e["tentativa"], "sha": pedido["sha"], "pr": pedido["pr"]}
     inicio = agora()
-    falha, roteiro = None, None
+    falha, roteiro, custo_ia = None, None, None
     if card["id"] != pedido["card_uuid"] or ac.contrato(aceite) != pedido["contrato"]:
         falha = "card-mudou"
     else:
@@ -309,6 +310,7 @@ def roteirizar(args: argparse.Namespace) -> int:
         instrucoes = (AGENTE / "instrucoes.md").read_text(encoding="utf-8")
         esquema = json.loads((AGENTE / "saida.schema.json").read_text(encoding="utf-8"))
         resultado = chamar_modelo(cfg, instrucoes, mensagem, esquema)
+        custo_ia = custo_da_chamada(cfg, resultado)
         uso = resultado.get("uso") or {"entrada": 0, "saida": 0}
         custo = custo_estimado(cfg, resultado)
         print(f"modelo: {resultado.get('modelo', cfg['modelo'])} | tokens: {uso['entrada']} de entrada, {uso['saida']} de saída | "
@@ -330,7 +332,7 @@ def roteirizar(args: argparse.Namespace) -> int:
     gravar(Path(args.saida) / "eventos.json", [_evento(
         f"roteiro-{e['execucao']}-{e['tentativa']}", card, "agente", "verificador independente",
         "Escreve o roteiro de verificação a partir do aceite", "inconclusivo" if falha else "ok", inicio, falha, ref,
-        aguarda=None if falha else {"tipo": "teste", "nome": "navegador"}, modo="nuvem")])
+        aguarda=None if falha else {"tipo": "teste", "nome": "navegador"}, modo="nuvem", custo=custo_ia)])
     if roteiro is not None:
         (Path(args.saida) / "roteiro.json").write_text(json.dumps(roteiro, ensure_ascii=False, indent=1), encoding="utf-8")
         saida_do_passo(roteiro=rt.impressao(roteiro), falha="")

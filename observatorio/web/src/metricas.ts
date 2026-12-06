@@ -52,6 +52,31 @@ export interface AnaliseTarefa {
   leadTime: number;
   ocioso: number; // lead time sem nenhum evento em curso
   agora: number;
+  custoIa: CustoSomado;
+}
+
+/** Soma do custo de IA: só chamadas ao modelo. `semEstimativa` conta as chamadas sem preço conhecido. */
+export interface CustoSomado {
+  usd: number;
+  chamadas: number;
+  semEstimativa: number;
+  tokensEntrada: number;
+  tokensSaida: number;
+  semTokens: number; // chamadas sem resposta: tokens desconhecidos, fora das somas de tokens
+}
+
+export const CUSTO_ZERO: CustoSomado = { usd: 0, chamadas: 0, semEstimativa: 0, tokensEntrada: 0, tokensSaida: 0, semTokens: 0 };
+
+export function somarCusto(soma: CustoSomado, custo: Evento["custo"]): CustoSomado {
+  if (!custo) return soma;
+  return {
+    usd: soma.usd + (custo.usd ?? 0),
+    chamadas: soma.chamadas + 1,
+    semEstimativa: soma.semEstimativa + (custo.usd === null ? 1 : 0),
+    tokensEntrada: soma.tokensEntrada + (custo.tokens_entrada ?? 0),
+    tokensSaida: soma.tokensSaida + (custo.tokens_saida ?? 0),
+    semTokens: soma.semTokens + (custo.tokens_entrada === null || custo.tokens_saida === null ? 1 : 0),
+  };
 }
 
 const ms = (iso: string) => Date.parse(iso);
@@ -183,6 +208,7 @@ export function analisarTarefa(eventos: Evento[], ordemFase: Record<string, numb
     leadTime: fim - inicio,
     ocioso: Math.max(0, fim - inicio - ocupado),
     agora,
+    custoIa: passos.reduce((soma, p) => somarCusto(soma, p.evento.custo), CUSTO_ZERO),
   };
 }
 
@@ -227,7 +253,9 @@ export interface Agregado {
   retrabalho: { de: string; para: string; quantidade: number; tarefas: string[] }[];
   reexecucoes: { tarefa: AnaliseTarefa; quantidade: number }[];
   abertas: AnaliseTarefa[];
-  agentes: { nome: string; util: number; naoUtil: number; eventos: number }[];
+  agentes: { nome: string; util: number; naoUtil: number; eventos: number; custo: CustoSomado }[];
+  custoIa: CustoSomado;
+  custoPorFase: Record<string, CustoSomado>;
   celulas: Record<string, Celula>;
 }
 
@@ -243,7 +271,9 @@ export function agregar(analises: AnaliseTarefa[]): Agregado {
   let esperaSemDono = 0;
   const motivos = new Map<string, { motivo: string; resultado: string; quantidade: number; tarefas: Set<string> }>();
   const retrabalho = new Map<string, { de: string; para: string; quantidade: number; tarefas: Set<string> }>();
-  const agentes = new Map<string, { nome: string; util: number; naoUtil: number; eventos: number }>();
+  const agentes = new Map<string, { nome: string; util: number; naoUtil: number; eventos: number; custo: CustoSomado }>();
+  let custoIa = CUSTO_ZERO;
+  const custoPorFase: Record<string, CustoSomado> = {};
   const celulas: Record<string, Celula> = {};
   const celula = (fase: string, tipo: TipoParticipante) =>
     (celulas[chaveCelula(fase, tipo)] ??= { eventos: 0, ativo: 0, espera: 0, problemas: 0, passos: [] });
@@ -276,11 +306,16 @@ export function agregar(analises: AnaliseTarefa[]): Agregado {
         motivos.set(chave, m);
       }
       if (e.participante.tipo === "agente") {
-        const a = agentes.get(e.participante.nome) ?? { nome: e.participante.nome, util: 0, naoUtil: 0, eventos: 0 };
+        const a = agentes.get(e.participante.nome) ?? { nome: e.participante.nome, util: 0, naoUtil: 0, eventos: 0, custo: CUSTO_ZERO };
         a.eventos += 1;
+        a.custo = somarCusto(a.custo, e.custo);
         if (e.avaliacao === "util") a.util += 1;
         if (e.avaliacao === "nao_util") a.naoUtil += 1;
         agentes.set(e.participante.nome, a);
+      }
+      if (e.custo) {
+        custoIa = somarCusto(custoIa, e.custo);
+        custoPorFase[e.fase] = somarCusto(custoPorFase[e.fase] ?? CUSTO_ZERO, e.custo);
       }
       const cel = celula(e.fase, e.participante.tipo);
       cel.eventos += 1;
@@ -330,6 +365,8 @@ export function agregar(analises: AnaliseTarefa[]): Agregado {
     abertas: analises.filter((t) => ESTADOS_ABERTOS.includes(t.estado)).sort((a, b) => tempoAberto(b) - tempoAberto(a)),
     agentes: [...agentes.values()].sort((a, b) => b.eventos - a.eventos),
     celulas,
+    custoIa,
+    custoPorFase,
   };
 }
 
