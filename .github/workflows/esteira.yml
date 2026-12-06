@@ -403,6 +403,46 @@ jobs:
           path: resultados/evidencia/
           if-no-files-found: ignore
 
+  # Coleta para o check de resolução de conflito (decisão 0010). Não é check de decisão e não
+  # bloqueia: quem julga é o workflow confiável conflito-do-pr, que lê este artefato como dado.
+  # O histórico da candidata é lido como dado (objetos do git); nada dela é executado aqui.
+  coleta-conflito:
+    needs: candidata
+    if: github.event_name == 'pull_request'
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      SHA: ${{ needs.candidata.outputs.sha }}
+    steps:
+      - name: Histórico da candidata (como dado)
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+          path: candidata
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Coletor vigente (base)
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.BASE_SHA }}
+          path: vigente
+          persist-credentials: false
+      - name: Coletar os itens a revisar
+        run: |
+          if [ ! -f vigente/esteira/bin/conflito.py ]; then
+            echo "O coletor ainda não existe na base: sem coleta nesta execução."
+            exit 0
+          fi
+          python3 vigente/esteira/bin/conflito.py --repo candidata --base "$BASE_SHA" --head "$SHA" \
+            --run-id "$RUN_ID" --run-attempt "$RUN_ATTEMPT" --saida resultados
+      - name: Publicar a coleta
+        uses: actions/upload-artifact@v7
+        with:
+          name: conflito-${{ github.run_attempt }}
+          path: resultados/resultado-conflito.json
+          if-no-files-found: ignore
+
   decisao:
     needs: [candidata, backend, frontend, verificacao]
     if: always()

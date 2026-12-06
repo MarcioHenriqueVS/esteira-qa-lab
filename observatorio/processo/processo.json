@@ -1,5 +1,5 @@
 {
-  "versao": "rascunho-v2.10",
+  "versao": "rascunho-v2.11",
   "titulo": "Do card à produção",
   "principios": [
     "Três fontes de verdade: o Linear guarda a intenção, o GitHub e o CI guardam a evidência, o sistema de entrega guarda o que está em produção.",
@@ -86,7 +86,7 @@
       "nome": "Valida a candidata (CI)",
       "estado_linear": "In Review",
       "rigida": false,
-      "resumo": "Checks rápidos da candidata e o check do aceite: o PR tem card com aceite confirmado e cada critério tem um teste que o cita e passou. A seguir: a resolução de conflito, quando a branch recebe a main."
+      "resumo": "Checks rápidos da candidata; check do aceite (card confirmado e um teste aprovado por critério); check de resolução de conflito (merge resolvido à mão e teste da base removido ou alterado pedem a confirmação do dev). O agente explica os itens e tria a falha, sem decidir."
     },
     {
       "id": "verifica",
@@ -248,27 +248,27 @@
     {
       "fase": "valida",
       "participante": "humano",
-      "texto": "Confirma os itens suspeitos da resolução de conflito",
+      "texto": "Confere os itens da resolução de conflito e confirma com /conferi no PR; aplica, se concordar, a correção que o agente propõe",
       "detalhe": "Cada item suspeito exige confirmação de que é intencional, com justificativa nos de maior risco. Sem confirmação, o resultado fica inconclusivo e bloqueia."
     },
     {
       "fase": "valida",
       "participante": "bot",
-      "texto": "Roda o CI e aplica a política; check do aceite: card confirmado e critérios cobertos; isola a resolução de conflito",
-      "detalhe": "O check do aceite roda num workflow confiável, depois do CI: lê a evidência como dado, lê o card e publica o status. Sem card, sem aceite confirmado ou sem evidência: inconclusivo. Critério sem teste aprovado: reprovado. Quando a branch recebeu a main: --remerge-diff e testes da base removidos ou alterados (próxima fatia).",
+      "texto": "Roda o CI e aplica a política; check do aceite; check de conflito: lista os itens a revisar e confere as confirmações",
+      "detalhe": "Os dois checks rodam em workflows confiáveis, depois do CI: leem a evidência como dado e publicam um status cada. Aceite: sem card, sem aceite confirmado ou sem evidência, inconclusivo; critério sem teste aprovado, reprovado. Conflito: cada arquivo em que o merge gravado difere da reconstrução do git (--remerge-diff) e cada arquivo de teste da base removido ou com linha trocada vira um item; sem a confirmação de quem pode escrever no repositório, inconclusivo. Os dois entram em observação: publicam e não bloqueiam.",
       "em_espera": "cálculo de risco e de trilhas, até existir uma segunda trilha"
     },
     {
       "fase": "valida",
       "participante": "agente",
-      "texto": "Nuvem: triador de falhas que propõe correção; explica o impacto de conflitos",
-      "detalhe": "A correção proposta só é aplicada com aceite do dev. No conflito, explica o impacto com os cards de origem de cada trecho.",
+      "texto": "Nuvem, consultivo: explica cada item da resolução de conflito e tria a falha comprovada do CI, propondo a correção",
+      "detalhe": "Uma chamada ao modelo, sem ferramentas, com saída estruturada e conferida. Entra como texto num comentário do PR; não muda decisão nem status. Desligado por padrão; nunca roda para fork. A triagem não recebe a mensagem de erro dos testes.",
       "em_espera": "revisor consultivo"
     },
     {
       "fase": "valida",
       "participante": "teste",
-      "texto": "Build, contratos, integração; cada teste registra o critério que cita; testes da main desde a base da branch"
+      "texto": "Build, contratos, integração; cada teste registra o critério que cita e, se falhar, o tipo do erro"
     },
     {
       "fase": "valida",

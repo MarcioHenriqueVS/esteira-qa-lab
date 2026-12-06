@@ -111,6 +111,16 @@ gh workflow run aceite-do-pr.yml -f pr=12                              # diagnó
 gh workflow run aceite-do-pr.yml -f pr=12 -f sha=<sha do head do PR>   # confere e publica o status
 ```
 
+## Check de resolução de conflito e agente do PR
+
+Segunda e terceira fatias da fase 6 (decisões 0010 e 0011). O `esteira` coleta os itens que uma pessoa precisa conferir: arquivo em que o merge da `main` foi resolvido à mão e arquivo de teste da base removido ou com linha trocada. O workflow `conflito-do-pr` publica o status `conflito` e um comentário com os itens. Quem tem escrita no repositório confirma com um comentário do PR que tenha só esta linha:
+
+```
+/conferi K-1a2b3c4d5e K-6f7a8b9c0d
+```
+
+O agente do PR é consultivo e fica desligado até a variável `AGENTE_DO_PR` valer `ligado`: explica cada item no mesmo comentário e, quando o CI reprova, publica a triagem da falha com a correção proposta. Os dois checks estão em observação: não bloqueiam o merge.
+
 ## Estado
 
 M0 (esteira mínima) concluído: ver `docs/aceites/M0-esteira-minima.md`. Fases 1, 3 e 5 do processo (analista do card, porteiro do aceite e convenções da implementação) implementadas: ver `docs/aceites/F1-analista-do-card.md`, `docs/aceites/F3-porteiro-do-aceite.md` e `docs/aceites/F5-implementacao.md`.

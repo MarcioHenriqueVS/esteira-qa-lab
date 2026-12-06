@@ -1,0 +1,23 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["resumo", "itens"],
+  "properties": {
+    "resumo": {"type": "string"},
+    "itens": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "veio_da_main", "resolucao", "risco", "conferir"],
+        "properties": {
+          "id": {"type": "string"},
+          "veio_da_main": {"type": "string"},
+          "resolucao": {"type": "string"},
+          "risco": {"type": "string", "enum": ["baixo", "medio", "alto"]},
+          "conferir": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    }
+  }
+}

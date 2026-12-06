@@ -21,6 +21,8 @@ Decisão 0008. Vale para qualquer pessoa ou agente que implemente um card.
 - Em defeito, a correção vem com um teste de regressão que falha sem ela. Confira isso antes de abrir o PR e diga no PR como conferiu.
 - Se o esperado mudar, não ajuste o teste por conta própria: o aceite é editado no card, que volta para Backlog e depois para Todo, para nova confirmação.
 - O PR segue o modelo de `.github/pull_request_template.md`. O aceite não é copiado para o PR.
+- Se a esteira listar itens da resolução de conflito no PR (decisão 0010), quem confirma com `/conferi` é uma pessoa, depois de olhar cada item. Agente não confirma: mostra o item a quem vai conferir.
+- A triagem de falha e a explicação de conflito que a esteira publica são consultivas (decisão 0011). Não enfraqueça, pule nem remova um teste para o CI passar.
 
 ## Evidência e esteira
 

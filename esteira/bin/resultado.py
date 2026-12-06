@@ -31,6 +31,7 @@ FORMATO_COM_CITACOES = 2
 _CARD = re.compile(r"^[A-Z]{2,10}-[0-9]{1,6}$")
 _CRITERIO = re.compile(r"^C[0-9]{1,3}$")
 MAX_CITACOES = 2000
+MAX_FALHAS = 50
 
 
 @dataclass(frozen=True)
@@ -294,6 +295,30 @@ def reunir_citacoes(pytests: list[tuple[str, dict | None]], vitests: list[tuple[
     return citacoes
 
 
+def reunir_falhas(pytests: list[tuple[str, dict | None]], vitests: list[tuple[str, dict | None]],
+                  criterios: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Testes que falharam: runner, identificador, fase e tipo do erro. Sem mensagem nem saída do teste."""
+    falhas: list[dict[str, str]] = []
+
+    def registrar(runner: str, teste: object, fase: object, tipo: object) -> None:
+        falhas.append({"runner": runner, "teste": str(teste)[:200] or "?", "fase": str(fase)[:20] or "?", "tipo": str(tipo)[:80] or "?"})
+
+    for nome, dados in pytests:
+        for teste in (dados or {}).get("testes") or []:
+            fases = teste.get("fases") if isinstance(teste, dict) else None
+            for fase, info in (fases.items() if isinstance(fases, dict) else []):
+                if isinstance(info, dict) and info.get("desfecho") == "failed":
+                    registrar(nome, teste.get("id"), fase, info.get("tipo"))
+    for nome, dados in vitests:
+        for teste in (dados or {}).get("testes") or []:
+            if isinstance(teste, dict) and teste.get("estado") == "fail":
+                registrar(nome, teste.get("id"), "call", teste.get("erro"))
+    for criterio in criterios:
+        if criterio.get("estado") == REPROVADO:
+            registrar("navegador", criterio.get("criterio"), "call", "criterio-reprovado")
+    return falhas[:MAX_FALHAS]
+
+
 def decidir_job(fases: list[tuple[str, str]], execucoes: list[Achado]) -> Achado:
     falhas_preparacao = [classificar_fase(n, d) for n, d in fases if d != "success"]
     if falhas_preparacao:
@@ -364,6 +389,7 @@ def main(argv: list[str] | None = None) -> int:
     citacoes = reunir_citacoes(pytests, vitests, playwright, args.playwright is not None)
     resultado["formato_evidencia"] = FORMATO_COM_CITACOES if citacoes is not None else 1
     resultado["citacoes"] = citacoes
+    resultado["falhas"] = reunir_falhas(pytests, vitests, criterios)
 
     if args.manifesto:
         identidade = _ler_json(args.identidade) or {}

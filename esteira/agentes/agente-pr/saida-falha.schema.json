@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["classificacao", "causa_provavel", "testes", "arquivos", "correcao_proposta", "confianca"],
+  "properties": {
+    "classificacao": {"type": "string", "enum": ["defeito-na-mudanca", "teste-desatualizado", "ambiente", "indeterminado"]},
+    "causa_provavel": {"type": "string"},
+    "testes": {"type": "array", "items": {"type": "string"}},
+    "arquivos": {"type": "array", "items": {"type": "string"}},
+    "correcao_proposta": {"type": "string"},
+    "confianca": {"type": "string", "enum": ["baixa", "media", "alta"]}
+  }
+}
