@@ -35,11 +35,11 @@ def _cabecalhos(token: str) -> dict[str, str]:
             "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "esteira-qa-lab"}
 
 
-def chamar(token: str, caminho: str, corpo: dict[str, Any] | None = None) -> Any:
-    """GET (ou POST, com corpo) num caminho da API; devolve o JSON."""
+def chamar(token: str, caminho: str, corpo: dict[str, Any] | None = None, metodo: str | None = None) -> Any:
+    """GET (ou POST, com corpo; ou o método pedido) num caminho da API; devolve o JSON."""
     dados = json.dumps(corpo).encode() if corpo is not None else None
     pedido = urllib.request.Request(f"{API}/{caminho.lstrip('/')}", data=dados, headers=_cabecalhos(token),
-                                    method="POST" if corpo is not None else "GET")
+                                    method=metodo or ("POST" if corpo is not None else "GET"))
     try:
         with urllib.request.urlopen(pedido, timeout=30) as resposta:
             return json.loads(resposta.read() or b"null")

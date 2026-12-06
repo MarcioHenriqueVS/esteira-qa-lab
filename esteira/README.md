@@ -11,6 +11,8 @@ Configuração versionada da esteira, separada por tipo de regra:
   - `analista_card.py`, `analise.py` e `linear.py` são os passos do analista do card (decisão 0006): escolher o card, conferir a saída do agente e publicar o comentário único. O passo que chama o modelo é o único com dependência externa (o SDK fixado na configuração do agente);
   - `porteiro_aceite.py` e `aceite.py` são o porteiro do aceite (decisão 0007): leem o aceite na descrição do card, conferem a completude e registram a confirmação ou devolvem o card;
   - `aceite_pr.py` e `github_api.py` são o check do aceite do PR (decisão 0009): conferem a execução da esteira pela API, leem a evidência como dado, leem o card e publicam o status `aceite`;
+  - `conflito.py` é a coleta do check de resolução de conflito, e `conflito_pr.py` o lado confiável dele: lê a coleta como dado, confere as confirmações `/conferi` e publica o status `conflito` e o comentário único (decisão 0010);
+  - `agente_pr.py` é o agente consultivo do PR: explica os itens do conflito e tria a falha do CI (decisão 0011);
   - `linear_permissoes.py` é o exercício de permissões das chaves do Linear (decisão 0005).
 - `agentes/`: instruções, formato da saída, modelo e limites de cada agente. Hoje: `analista-card/`. Mudança exige requalificação.
 - `modelos/`: modelos de documento da esteira, como o do aceite (`aceite.md`).

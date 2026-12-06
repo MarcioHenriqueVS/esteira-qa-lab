@@ -259,6 +259,7 @@ def limpar(texto: str) -> str:
     plano = " ".join(str(texto).split())
     plano = plano.replace("<", "‹").replace(">", "›").replace("`", "'").replace("@", "@​")
     plano = re.sub(r"(?i)\b(https?)://", r"\1[:]//", plano)
+    plano = re.sub(r"(?i)\b(www)\.", r"\1[.]", plano)
     return re.sub(r"([\\\[\]()*_#|!~])", r"\\\1", plano)
 
 

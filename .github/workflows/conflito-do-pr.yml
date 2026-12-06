@@ -1,0 +1,217 @@
+# Fase 6 do processo: o check de resolução de conflito do PR (decisão 0010).
+# Workflow confiável: roda só código da main e nunca baixa o código do PR. Lê como dado a
+# coleta que o `esteira` publicou (merges resolvidos à mão, testes da base removidos ou
+# alterados), lê as confirmações `/conferi K-…` nos comentários do PR, publica o commit status
+# `conflito` e mantém um comentário único com os itens. O agente (decisão 0011) só explica.
+name: conflito-do-pr
+run-name: >-
+  ${{ github.event_name == 'workflow_run' && format('conflito depois da esteira {0}', github.event.workflow_run.id)
+      || github.event_name == 'issue_comment' && format('conflito: confirmação no PR {0}', github.event.issue.number)
+      || format('conflito do PR {0}', inputs.pr) }}
+
+on:
+  workflow_run:
+    workflows: [esteira]
+    types: [completed]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Número do PR"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  RUN_ID: ${{ github.run_id }}
+  RUN_ATTEMPT: ${{ github.run_attempt }}
+
+jobs:
+  # Quem é o PR e qual é a execução vigente da esteira: só leitura, pela API.
+  identificar:
+    if: >-
+      github.ref == 'refs/heads/main' && (
+        github.event_name == 'workflow_dispatch'
+        || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request')
+        || (github.event_name == 'issue_comment' && github.event.issue.pull_request
+            && startsWith(github.event.comment.body, '/conferi')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      pr: ${{ steps.identificar.outputs.pr }}
+      sha: ${{ steps.identificar.outputs.sha }}
+      execucao: ${{ steps.identificar.outputs.execucao }}
+      tentativa: ${{ steps.identificar.outputs.tentativa }}
+    steps:
+      - name: Baixar a main
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Preparar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Identificar o PR e a execução da esteira
+        id: identificar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ESTEIRA_EXECUCAO: ${{ github.event.workflow_run.id }}
+          ESTEIRA_TENTATIVA: ${{ github.event.workflow_run.run_attempt }}
+          PEDIDO_PR: ${{ github.event.issue.number || inputs.pr }}
+          PEDIDO_SHA: ${{ github.event.workflow_run.head_sha }}
+          PEDIDO_ID: ""
+          # No disparo por comentário, o passo confere o próprio comentário (formato e permissão de quem escreveu).
+          COMENTARIO_ID: ${{ github.event.comment.id }}
+        run: python3 esteira/bin/conflito_pr.py identificar
+
+  # Uma conferência por vez para cada PR, com o número já resolvido pela API: os status e o
+  # comentário saem na ordem. Este job não vê chave nenhuma além do token da execução.
+  conferir:
+    needs: identificar
+    if: needs.identificar.outputs.pr != ''
+    concurrency:
+      group: conflito-pr-${{ needs.identificar.outputs.pr }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+      statuses: write
+    outputs:
+      explicar: ${{ steps.conferir.outputs.explicar }}
+    steps:
+      - name: Baixar a main
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Preparar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Conferir os itens e as confirmações, publicar o status e o comentário
+        id: conferir
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_IDENTIFICADO: ${{ needs.identificar.outputs.pr }}
+          SHA_IDENTIFICADO: ${{ needs.identificar.outputs.sha }}
+          EXECUCAO_IDENTIFICADA: ${{ needs.identificar.outputs.execucao }}
+          TENTATIVA_IDENTIFICADA: ${{ needs.identificar.outputs.tentativa }}
+          # Com o agente ligado, a tentativa de explicação é reservada aqui, antes do job que tem a chave do modelo.
+          AGENTE_DO_PR: ${{ vars.AGENTE_DO_PR }}
+        run: python3 esteira/bin/conflito_pr.py conferir --saida saida
+      - name: Publicar o resultado do check
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: conflito-pr-${{ github.run_attempt }}
+          path: saida/conflito-pr.json
+          if-no-files-found: ignore
+      - name: Publicar os eventos
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: eventos-conflito-${{ github.run_attempt }}
+          path: saida/eventos.json
+          if-no-files-found: ignore
+      - name: Entregar os itens ao agente
+        if: steps.conferir.outputs.explicar == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: pacote-conflito-${{ github.run_attempt }}
+          path: saida/pacote-conflito.json
+          if-no-files-found: error
+
+  # O agente explica os itens (consultivo). Liga com a variável do repositório AGENTE_DO_PR=ligado.
+  # Este job tem a chave do modelo e nenhum poder de escrita; o status e a lista já foram publicados.
+  explicar:
+    needs: conferir
+    if: vars.AGENTE_DO_PR == 'ligado' && needs.conferir.outputs.explicar == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: agentes
+    permissions:
+      contents: read
+    steps:
+      - name: Baixar a main
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Preparar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Baixar os itens desta tentativa
+        uses: actions/download-artifact@v8
+        with:
+          name: pacote-conflito-${{ github.run_attempt }}
+          path: entrada
+      - name: Instalar o SDK do modelo
+        run: |
+          sdk="$(python3 -c "import json; print(json.load(open('esteira/agentes/agente-pr/config.json'))['sdk'])")"
+          python3 -m pip install --quiet --disable-pip-version-check "$sdk"
+      - name: Explicar os itens
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: python3 esteira/bin/agente_pr.py explicar --entrada entrada --saida saida
+      - name: Entregar a explicação
+        uses: actions/upload-artifact@v7
+        with:
+          name: explicacao-${{ github.run_attempt }}
+          path: saida/explicacao.json
+          if-no-files-found: error
+      - name: Publicar os eventos
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: eventos-explicacao-${{ github.run_attempt }}
+          path: saida/eventos.json
+          if-no-files-found: ignore
+
+  # Acrescenta a explicação ao comentário, se o PR, a execução e os itens ainda são os mesmos.
+  # A tentativa já foi contada pelo job conferir; aqui só entram os textos.
+  anexar:
+    needs: [identificar, explicar]
+    concurrency:
+      group: conflito-pr-${{ needs.identificar.outputs.pr }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    steps:
+      - name: Baixar a main
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Preparar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Baixar a explicação desta tentativa
+        uses: actions/download-artifact@v8
+        with:
+          name: explicacao-${{ github.run_attempt }}
+          path: entrada
+      - name: Anexar a explicação ao comentário
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_IDENTIFICADO: ${{ needs.identificar.outputs.pr }}
+          SHA_IDENTIFICADO: ${{ needs.identificar.outputs.sha }}
+          EXECUCAO_IDENTIFICADA: ${{ needs.identificar.outputs.execucao }}
+          TENTATIVA_IDENTIFICADA: ${{ needs.identificar.outputs.tentativa }}
+        run: python3 esteira/bin/conflito_pr.py anexar --entrada entrada

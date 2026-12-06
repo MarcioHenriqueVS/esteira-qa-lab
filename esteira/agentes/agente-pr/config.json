@@ -1,0 +1,17 @@
+{
+  "versao": "2026-12-05.1",
+  "sdk": "anthropic==2.15.0",
+  "modelo": "claude-opus-5-5",
+  "esforco": "medium",
+  "max_tokens": 8000,
+  "preco_usd_por_mtok": {
+    "claude-opus-5-5": {
+      "entrada": 4.0,
+      "saida": 20.0
+    }
+  },
+  "limite_segundos": 300,
+  "max_caracteres_diff": 120000,
+  "max_caracteres_por_arquivo": 12000,
+  "max_arquivos": 60
+}
