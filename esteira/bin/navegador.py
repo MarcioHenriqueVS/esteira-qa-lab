@@ -178,12 +178,17 @@ def executar_passo(pagina: Any, passo: dict[str, Any], expect: Any) -> tuple[str
 
 def entrar(pagina: Any, cfg: dict[str, Any], perfil: str, senha: str, expect: Any) -> bool:
     """Login pela tela, com o usuário semeado do perfil. A senha nunca sai deste processo."""
+    return entrar_email(pagina, cfg, cfg["perfis"][perfil]["email"], senha, expect)
+
+
+def entrar_email(pagina: Any, cfg: dict[str, Any], email: str, senha: str, expect: Any) -> bool:
+    """Login pela tela com o e-mail dado e a senha da semente. A senha nunca sai deste processo."""
     login = cfg["login"]
     try:
         resposta = pagina.goto(WEB + "/", wait_until="load")
         if resposta is None or resposta.status >= 400:
             return False
-        pagina.get_by_label(login["rotulo_email"], exact=True).fill(cfg["perfis"][perfil]["email"], timeout=TEMPO_MS)
+        pagina.get_by_label(login["rotulo_email"], exact=True).fill(email, timeout=TEMPO_MS)
         pagina.get_by_label(login["rotulo_senha"], exact=True).fill(senha, timeout=TEMPO_MS)
         # O login só vale com a resposta da autenticação em sucesso e a tela de login fechada.
         with pagina.expect_response(lambda r: r.request.method == "POST" and urlparse(r.url).path == login["caminho_api"],

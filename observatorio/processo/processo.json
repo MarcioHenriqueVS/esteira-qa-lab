@@ -296,8 +296,8 @@
     {
       "fase": "verifica",
       "participante": "agente",
-      "texto": "Nuvem: QA no navegador; usa o sistema como uma pessoa, testa cada critério e explora em volta, avalia a interface e tira capturas como evidência",
-      "detalhe": "Disparo manual com o card em Ready to test. Lê o aceite e a descrição do PR, nunca o código. O navegador fica num contêiner sem chave, só na rede interna do preview; o veredito sai em código, com cada critério ligado a capturas do mesmo perfil. Relatório com as capturas no card e resumo no PR; consultivo.",
+      "texto": "Nuvem: QA no navegador; lê o diff e o código, consulta o banco e entra como qualquer usuário; testa cada critério e explora em volta, avalia a interface e tira capturas como evidência",
+      "detalhe": "Disparo manual com o card em Ready to test. O esperado vem do aceite. O navegador fica num contêiner sem chave, só na rede interna do preview; código pelos blobs do SHA, banco só leitura por SELECT validado. O veredito sai em código, com cada critério ligado a capturas do usuário do critério; consultas complementam. Relatório com as capturas no card e resumo no PR; consultivo.",
       "em_espera": "preview por PR fora da VM do agente (como na Meetal) e o sandbox do Chromium"
     },
     {

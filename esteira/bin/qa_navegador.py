@@ -4,7 +4,7 @@ Roda no contêiner do navegador, só na rede interna do preview (sem saída para
 sem chave nenhuma. Fala com o controlador por stdin/stdout: um pedido JSON por linha, uma resposta
 JSON por linha. A primeira linha da saída diz se o preview está pronto e serve o SHA da candidata.
 
-A senha dos usuários sintéticos só existe aqui: `entrar(perfil)` faz o login pela tela e nunca a
+A senha dos usuários sintéticos só existe aqui: `entrar(usuario)` faz o login pela tela e nunca a
 devolve. A página é dado: o que ela mostra vai ao agente como observação, nunca como instrução.
 """
 
@@ -50,6 +50,16 @@ def ler_pedido(linha: bytes) -> dict[str, Any] | None:
     return pedido if isinstance(pedido, dict) and isinstance(pedido.get("acao"), str) else None
 
 
+EMAIL = re.compile(r"[^@\s]{1,100}@[^@\s]{1,100}")
+
+
+def email_do_usuario(usuario: Any, perfis: dict[str, Any]) -> str | None:
+    """A chave de um perfil vira o e-mail dele; um e-mail vale como está (em minúsculas). Outra coisa: None."""
+    if isinstance(usuario, str) and usuario in perfis:
+        return perfis[usuario]["email"]
+    return usuario.strip().lower() if isinstance(usuario, str) and EMAIL.fullmatch(usuario.strip()) else None
+
+
 def _texto(valor: Any, limite: int) -> str | None:
     return valor if isinstance(valor, str) and 0 < len(valor) <= limite else None
 
@@ -60,7 +70,8 @@ class Sessao:
     def __init__(self, navegador: Any, cfg: dict[str, Any], senha: str, expect: Any):
         self.navegador, self.cfg, self.senha, self.expect = navegador, cfg, senha, expect
         self.contexto, self.pagina = None, None
-        self.contexto_id, self.perfil, self.login_ok, self.tela = 0, None, False, "desktop"
+        self.contexto_id, self.usuario, self.login_ok, self.tela = 0, None, False, "desktop"
+        self.identidade: dict[str, Any] | None = None
         self.console: list[dict[str, str]] = []
         self.rede: list[dict[str, Any]] = []
         self._novo_contexto()
@@ -80,7 +91,7 @@ class Sessao:
         self.pagina.on("response", self._na_resposta)
         self.pagina.on("requestfailed", lambda r: self._anotar_rede(r.method, r.url, "bloqueada-ou-falhou"))
         self.contexto_id += 1
-        self.perfil, self.login_ok = None, False
+        self.usuario, self.login_ok, self.identidade = None, False, None
 
     def _anotar_console(self, tipo: str, texto: str) -> None:
         if len(self.console) < 10:
@@ -107,10 +118,29 @@ class Sessao:
         except Exception:  # noqa: BLE001 - página em navegação
             titulo = ""
         estado = {"caminho": (url.path + (f"?{url.query}" if url.query else ""))[:300] if url.netloc == "web" else url.geturl()[:60],
-                  "titulo": titulo, "contexto": self.contexto_id, "perfil": self.perfil, "login_ok": self.login_ok, "tela": self.tela,
+                  "titulo": titulo, "contexto": self.contexto_id, "usuario": self.usuario, "login_ok": self.login_ok, "tela": self.tela,
                   "console": self.console, "rede": self.rede}
         self.console, self.rede = [], []
         return estado
+
+    def _quem_entrou(self) -> dict[str, Any] | None:
+        """O /api/me com o token que a própria tela guardou: usuário, perfil e empresa servidos pela API."""
+        login = self.cfg["login"]
+        try:
+            dados = self.pagina.evaluate(
+                """async ([chave, caminho]) => {
+                    const token = sessionStorage.getItem(chave);
+                    if (!token) return null;
+                    const r = await fetch(caminho, {headers: {Authorization: "Bearer " + token}});
+                    return r.ok ? await r.json() : null;
+                }""", [login["chave_token"], login["caminho_me"]])
+        except Exception:  # noqa: BLE001 - página fechada ou resposta fora do formato
+            return None
+        if not isinstance(dados, dict) or not isinstance(dados.get("usuario"), dict):
+            return None
+        usuario, empresa = dados["usuario"], dados.get("empresa") if isinstance(dados.get("empresa"), dict) else {}
+        return {"usuario": {c: str(usuario.get(c, ""))[:120] for c in ("email", "nome", "perfil")},
+                "empresa": {c: str(empresa.get(c, ""))[:120] for c in ("id", "nome")}}
 
     def _alvo_por_papel(self, papel: str, nome: str, indice: int) -> tuple[Any, str | None]:
         for exato in (True, False):
@@ -138,18 +168,22 @@ class Sessao:
             if extra["status"] is not None and extra["status"] >= 400:  # página de erro: não conta como navegação bem-sucedida
                 return {"codigo": f"http-{extra['status']}", **extra, **self._estado()}
         elif acao == "entrar":
-            perfil = pedido.get("perfil")
-            if perfil not in self.cfg["perfis"]:
-                return {"codigo": "recusado", "motivo": "perfil desconhecido", **self._estado()}
+            email = email_do_usuario(pedido.get("usuario"), self.cfg["perfis"])
+            if email is None:
+                return {"codigo": "recusado", "motivo": "usuário deve ser a chave de um perfil ou um e-mail", **self._estado()}
             self._novo_contexto()
-            self.perfil = perfil
-            self.login_ok = nv.entrar(self.pagina, self.cfg, perfil, self.senha, self.expect)
+            self.usuario = email
+            entrou = nv.entrar_email(self.pagina, self.cfg, email, self.senha, self.expect)
+            self.identidade = self._quem_entrou() if entrou else None
+            # Só vale o login confirmado pela API: o /api/me tem de devolver o e-mail pedido.
+            self.login_ok = bool(self.identidade) and str((self.identidade.get("usuario") or {}).get("email", "")).lower() == email
             if not self.login_ok:
                 # O formulário falho ainda tem a senha digitada (a estrutura acessível mostra o valor do campo):
                 # a sessão inteira é descartada, e a página nova fica em branco.
                 self._novo_contexto()
-                self.perfil = perfil
+                self.usuario = email
                 return {"codigo": "login-falhou", **self._estado()}
+            extra["quem_entrou"] = self.identidade
         elif acao == "sair":
             self._novo_contexto()
         elif acao == "ver_tela":

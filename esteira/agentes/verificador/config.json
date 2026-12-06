@@ -25,7 +25,9 @@
     "rotulo_email": "E-mail",
     "rotulo_senha": "Senha",
     "botao": "Entrar",
-    "caminho_api": "/api/auth/login"
+    "caminho_api": "/api/auth/login",
+    "caminho_me": "/api/me",
+    "chave_token": "lab.token"
   },
   "perfis": {
     "operador_alfa": {

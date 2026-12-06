@@ -1,7 +1,8 @@
 # Fase 7 do processo: o agente QA no navegador (decisão 0015).
-# Disparo manual com o card em "Ready to test". O agente (Opus) usa o sistema pelo navegador, avalia a
-# interface, tira capturas como evidência e relata no card; o PR recebe um resumo. Consultivo: quem
-# move o card é uma pessoa.
+# Disparo manual com o card em "Ready to test". O agente (Opus) lê o diff e o código da versão, consulta o
+# banco do preview só para leitura, entra como qualquer usuário, usa o sistema pelo navegador, avalia a
+# interface, tira capturas como evidência e relata no card; o PR recebe um resumo. Consultivo: quem move o
+# card é uma pessoa.
 #   descobrir (Linear leitura) → qa (contexto com Linear leitura; preview; agente com a chave do modelo)
 #   → publicar (publicador: relatório e capturas no card, resumo no PR).
 # No laboratório o preview roda na mesma VM do agente (exceção da 0015 à 0004). O navegador fica num
@@ -147,10 +148,10 @@ jobs:
             echo "::error::a imagem do navegador mudou depois do build da candidata"
             exit 1
           fi
-      - name: Instalar o SDK do modelo
+      - name: Instalar o SDK do modelo e o validador de SQL
         run: |
-          sdk="$(python3 -c "import json; print(json.load(open('controles/esteira/agentes/qa/config.json'))['sdk'])")"
-          python3 -m pip install --quiet --disable-pip-version-check "$sdk"
+          python3 -c "import json; print('\n'.join(json.load(open('controles/esteira/agentes/qa/config.json'))['pacotes']))" > "$RUNNER_TEMP/pacotes.txt"
+          python3 -m pip install --quiet --disable-pip-version-check -r "$RUNNER_TEMP/pacotes.txt"
       # A chave do modelo existe só neste passo e só no processo do agente: o navegador é iniciado com
       # ambiente explícito, sem ela.
       - name: Testar no navegador
