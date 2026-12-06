@@ -1,5 +1,5 @@
 // Painel lateral: detalhe de um evento (O5) ou de uma célula do mapa (O1).
-import { dataHora, duracao, ROTULO_ESTADO, ROTULO_RESULTADO } from "../formato";
+import { dataHora, dolares, duracao, milhares, MOTIVO_SEM_PRECO, ROTULO_ESTADO, ROTULO_RESULTADO } from "../formato";
 import type { AnaliseTarefa, Celula, Passo } from "../metricas";
 import { FASES, NOME_FASE, NOME_PARTICIPANTE, papel } from "../processo";
 import type { TipoParticipante } from "../tipos";
@@ -40,6 +40,20 @@ export function DetalheEvento({ tarefa, passo, onFechar }: { tarefa: AnaliseTare
         {e.motivo && (<><dt>Motivo</dt><dd>{e.motivo}</dd></>)}
         {e.aguarda && (<><dt>Aguarda</dt><dd>{NOME_PARTICIPANTE[e.aguarda.tipo]}: {e.aguarda.nome}</dd></>)}
         {e.avaliacao && (<><dt>Avaliação</dt><dd>{e.avaliacao === "util" ? "útil" : "não útil"}</dd></>)}
+        {e.custo && (
+          <>
+            <dt>Custo de IA</dt>
+            <dd>
+              {e.custo.usd === null || e.custo.sem_preco ? `sem estimativa: ${MOTIVO_SEM_PRECO[e.custo.sem_preco ?? "modelo-sem-preco"]}` : dolares(e.custo.usd)}
+              <span className="suave">
+                {" · "}{e.custo.modelo}
+                {e.custo.tokens_entrada !== null && e.custo.tokens_saida !== null
+                  ? ` · ${milhares(e.custo.tokens_entrada)} tokens de entrada, ${milhares(e.custo.tokens_saida)} de saída`
+                  : ""}
+              </span>
+            </dd>
+          </>
+        )}
         {e.ref?.sha && (<><dt>Versão</dt><dd className="mono">{e.ref.sha.slice(0, 12)}</dd></>)}
         {e.ref?.execucao && (<><dt>Execução</dt><dd className="mono">{e.ref.execucao} · tentativa {e.ref.tentativa}</dd></>)}
       </dl>

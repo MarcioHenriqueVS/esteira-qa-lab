@@ -30,7 +30,7 @@ import analise as an
 import conflito_pr as cp
 import github_api as gh
 import linear
-from analista_card import REPO, agora, chamar_modelo, custo_estimado, execucao, gravar, ler, saida_do_passo, url_execucao
+from analista_card import REPO, agora, chamar_modelo, custo_da_chamada, custo_estimado, execucao, gravar, ler, saida_do_passo, url_execucao
 
 RAIZ = Path(__file__).resolve().parents[2]
 AGENTE = RAIZ / "esteira" / "agentes" / "agente-pr"
@@ -58,7 +58,8 @@ def _tarefa(pr: str) -> dict[str, str]:
     return {"id": f"PR-{pr}", "titulo": f"PR #{pr}", "tipo": "pr", "url": f"https://github.com/{REPO}/pull/{pr}"}
 
 
-def _evento(ident: str, pr: str, sha: str, acao: str, resultado: str, inicio: str, motivo: str | None, aguarda: bool) -> dict[str, Any]:
+def _evento(ident: str, pr: str, sha: str, acao: str, resultado: str, inicio: str, motivo: str | None, aguarda: bool,
+            custo: dict[str, Any] | None = None) -> dict[str, Any]:
     e = execucao()
     evento: dict[str, Any] = {
         "versao": 1, "id": ident, "origem": "esteira", "tarefa": _tarefa(pr), "fase": "valida",
@@ -69,6 +70,8 @@ def _evento(ident: str, pr: str, sha: str, acao: str, resultado: str, inicio: st
     }
     if aguarda:
         evento["aguarda"] = {"tipo": "humano", "nome": "dev"}
+    if custo:
+        evento["custo"] = custo
     return evento
 
 
@@ -88,7 +91,8 @@ def _chamar(funcao: str, pacote: dict[str, Any]) -> tuple[dict[str, Any], dict[s
     e = execucao()
     manifesto = {"execucao": e["execucao"], "tentativa": e["tentativa"], "config_versao": cfg["versao"],
                  "modelo": resultado.get("modelo", cfg["modelo"]), "fallback": bool(resultado.get("fallback")), "uso": uso,
-                 "custo_estimado_usd": custo, "falha": "modelo" if "erro" in resultado else None}
+                 "custo_estimado_usd": custo, "falha": "modelo" if "erro" in resultado else None,
+                 "custo": custo_da_chamada(cfg, resultado)}
     return resultado, manifesto
 
 
@@ -116,7 +120,7 @@ def explicar(args: argparse.Namespace) -> int:
     gravar(Path(args.saida) / "eventos.json", [_evento(
         f"explicacao-conflito-{manifesto['execucao']}-{manifesto['tentativa']}", pacote["pr"], pacote["sha"],
         "Explica os itens da resolução de conflito", "inconclusivo" if manifesto["falha"] else "ok", inicio,
-        manifesto["falha"], aguarda=not manifesto["falha"])])
+        manifesto["falha"], aguarda=not manifesto["falha"], custo=manifesto.get("custo"))])
     print(f"explicação: {'sem sucesso (' + manifesto['falha'] + ')' if manifesto['falha'] else f'{len(itens or [])} item(ns)'}")
     return 0  # o agente é consultivo: a falha dele fica registrada e não derruba o check
 
@@ -298,7 +302,7 @@ def triar(args: argparse.Namespace) -> int:
     gravar(Path(args.saida) / "eventos.json", [_evento(
         f"triagem-{manifesto['execucao']}-{manifesto['tentativa']}", pacote["pr"], pacote["sha"],
         "Tria a falha do CI e propõe a correção", "inconclusivo" if manifesto["falha"] else "ok", inicio,
-        manifesto["falha"], aguarda=not manifesto["falha"])])
+        manifesto["falha"], aguarda=not manifesto["falha"], custo=manifesto.get("custo"))])
     print(f"triagem: {'sem sucesso (' + manifesto['falha'] + ')' if manifesto['falha'] else triagem['classificacao']}")
     return 0
 

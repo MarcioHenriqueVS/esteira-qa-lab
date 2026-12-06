@@ -66,6 +66,29 @@ def _participante(valor: Any, rotulo: str) -> None:
         raise EventoInvalido(f"{rotulo}.modo: desconhecido ({valor['modo']!r})")
 
 
+SEM_PRECO = ("sem-resposta", "fallback", "recusa", "modelo-sem-preco")
+
+
+def _custo(valor: Any) -> None:
+    """Custo de IA de uma chamada ao modelo: modelo, tokens, a estimativa em dólares e, sem ela, o motivo."""
+    if not isinstance(valor, dict) or set(valor) != {"modelo", "tokens_entrada", "tokens_saida", "usd", "sem_preco"}:
+        raise EventoInvalido("custo: objeto com modelo, tokens_entrada, tokens_saida, usd e sem_preco")
+    _texto(valor, "modelo", "custo.modelo")
+    sem_preco, usd = valor["sem_preco"], valor["usd"]
+    if sem_preco is not None and sem_preco not in SEM_PRECO:
+        raise EventoInvalido(f"custo.sem_preco: fora da lista ({sem_preco!r})")
+    for campo in ("tokens_entrada", "tokens_saida"):
+        quantidade = valor[campo]
+        if quantidade is None and sem_preco == "sem-resposta":
+            continue
+        if not isinstance(quantidade, int) or isinstance(quantidade, bool) or quantidade < 0:
+            raise EventoInvalido(f"custo.{campo}: inteiro não negativo (null só sem resposta)")
+    if (usd is None) != (sem_preco is not None):
+        raise EventoInvalido("custo.usd: null exatamente quando há motivo em sem_preco")
+    if usd is not None and (not isinstance(usd, (int, float)) or isinstance(usd, bool) or not 0 <= usd < 1000):
+        raise EventoInvalido("custo.usd: número não negativo")
+
+
 def validar_evento(evento: Any, fases: Iterable[str]) -> None:
     """Levanta EventoInvalido com o motivo; não devolve nada quando o evento é válido."""
     if not isinstance(evento, dict):
@@ -129,6 +152,10 @@ def validar_evento(evento: Any, fases: Iterable[str]) -> None:
         ref = evento.get("ref", {})
         if not isinstance(ref, dict) or not all(isinstance(v, str) for v in ref.values()):
             raise EventoInvalido("ref: objeto de textos")
+        if evento.get("custo") is not None:
+            if evento["participante"]["tipo"] != "agente":
+                raise EventoInvalido("custo: só em evento de agente (chamada ao modelo)")
+            _custo(evento["custo"])
     except EventoInvalido as erro:
         raise EventoInvalido(f"evento {ident}: {erro}") from None
 

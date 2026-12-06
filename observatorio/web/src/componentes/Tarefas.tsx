@@ -1,6 +1,6 @@
 // Lista de tarefas e a tarefa no mapa, com reprodução (O5, O9).
 import { useEffect, useMemo, useState } from "react";
-import { duracao, ROTULO_ESTADO } from "../formato";
+import { duracao, ROTULO_ESTADO, textoCusto } from "../formato";
 import { ESTADOS_ABERTOS, ESTADOS_FECHADOS, type Agregado, type AnaliseTarefa, type EstadoTarefa } from "../metricas";
 import { NOME_FASE } from "../processo";
 import { LinhaDoTempo, type Escala } from "./LinhaDoTempo";
@@ -102,6 +102,9 @@ export function Tarefas({ analises, agregado, selecionada, eventoSelecionado, on
                     <span>{duracao(t.leadTime)}</span>
                     {t.retrabalhos.length > 0 && <span className="aviso-retrabalho">↺ {t.retrabalhos.length}</span>}
                     {problemas > 0 && <span className="aviso-problema">! {problemas}</span>}
+                    {t.custoIa.chamadas > 0 && (
+                      <span title={`${t.custoIa.chamadas} chamada(s) ao modelo`}>{textoCusto(t.custoIa)}</span>
+                    )}
                   </span>
                 </button>
               </li>
@@ -132,6 +135,15 @@ export function Tarefas({ analises, agregado, selecionada, eventoSelecionado, on
                 <div><strong>{duracao(selecionada.leadTime)}</strong><span>lead time</span></div>
                 <div><strong>{selecionada.passos.length}</strong><span>eventos</span></div>
                 <div><strong>{selecionada.retrabalhos.length}</strong><span>retrabalhos</span></div>
+                {selecionada.custoIa.chamadas > 0 && (
+                  <div>
+                    <strong>{textoCusto(selecionada.custoIa)}</strong>
+                    <span>
+                      IA em {selecionada.custoIa.chamadas} chamada(s)
+                      {selecionada.custoIa.semEstimativa > 0 ? `, ${selecionada.custoIa.semEstimativa} sem estimativa` : ""}
+                    </span>
+                  </div>
+                )}
                 {selecionada.execucoes > 1 && (
                   <div><strong>{selecionada.execucoes}</strong><span>execuções do CI</span></div>
                 )}

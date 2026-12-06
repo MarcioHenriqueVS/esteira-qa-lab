@@ -28,6 +28,17 @@ export interface Evento {
   simulacao?: boolean;
   fecha_tarefa?: "entregue" | "integrada" | "descartada" | null;
   ref?: Record<string, string>;
+  custo?: CustoIa | null; // chamada ao modelo: tokens e estimativa em dólares (null sem preço para o modelo)
+}
+
+export type SemPreco = "sem-resposta" | "fallback" | "recusa" | "modelo-sem-preco";
+
+export interface CustoIa {
+  modelo: string;
+  tokens_entrada: number | null; // null só sem resposta
+  tokens_saida: number | null;
+  usd: number | null; // null exatamente quando há motivo em sem_preco
+  sem_preco: SemPreco | null;
 }
 
 export interface Fonte {

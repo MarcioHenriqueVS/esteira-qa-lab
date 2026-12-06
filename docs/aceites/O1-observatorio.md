@@ -19,6 +19,7 @@ Ver, num só lugar, o processo desenhado (fases × participantes) e o que de fat
 | O8 | Uma métrica escolhida | Ligar o calor no mapa | Cada célula colorida pela métrica sobre os dados filtrados, com o valor visível. |
 | O9 | Uma tarefa selecionada | Reproduzir | O caminho avança evento a evento, automaticamente ou passo a passo. |
 | O10 | Uso local | Iniciar e coletar | Servidor só em `127.0.0.1`. A coleta usa o `gh` já autenticado, só leitura. Nenhum segredo é lido ou gravado. Dados gerados ficam fora do Git. |
+| O11 | Evento de uma chamada ao modelo (analista do card, agente do PR, verificador), com `custo`: modelo, tokens de entrada e de saída, a estimativa em dólares (`usd`) e, quando ela não sai, o motivo (`sem_preco`: sem resposta, fallback, recusa ou modelo sem preço) | Coletar e abrir | O coletor recusa `custo` fora desse formato ou em evento que não é de agente. Erro ou tempo esgotado conta como chamada, com tokens e custo desconhecidos. O detalhe do evento mostra o custo daquela chamada; a tarefa, a soma; os gargalos, o total do recorte, a média por tarefa com IA, o custo por agente (chamadas, total, por chamada, tokens) e por fase. Só custo de IA: minutos do GitHub Actions não entram. Soma com chamada sem estimativa aparece marcada com "+"; sem nenhum preço conhecido, "sem estimativa"; a média por tarefa usa só as tarefas com custo completo. |
 
 ## Definições (oráculo do O6)
 

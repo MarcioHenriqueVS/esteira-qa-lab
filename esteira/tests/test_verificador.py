@@ -371,6 +371,7 @@ class TestPassos(unittest.TestCase):
         evento = json.loads((self.pasta / "saida" / "eventos.json").read_text())[0]
         self.assertEqual((evento["participante"]["nome"], evento["fase"], evento["resultado"]),
                          ("verificador independente", "verifica", "inconclusivo"))
+        self.assertEqual(evento["custo"], {"modelo": "claude-opus-5-5", "tokens_entrada": 1, "tokens_saida": 1, "usd": 2.4e-05, "sem_preco": None})
 
 
 if __name__ == "__main__":
