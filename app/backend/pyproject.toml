@@ -42,4 +42,7 @@ known-first-party = ["distribuidora"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["integracao: precisa de Postgres (LAB_DATABASE_URL)"]
+markers = [
+    "integracao: precisa de Postgres (LAB_DATABASE_URL)",
+    "criterio(card, id): critério do aceite do card que o teste cobre (decisão 0008)",
+]

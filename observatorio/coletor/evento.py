@@ -17,7 +17,7 @@ ARQUIVO_PROCESSO = RAIZ / "processo" / "processo.json"
 VERSAO = 1
 PARTICIPANTES = ("humano", "bot", "agente", "teste", "regra")
 RESULTADOS = ("ok", "falha", "inconclusivo", "bloqueado", "cancelado", "info", "em_andamento")
-ORIGENS = ("github",)  # novas fontes reais (Linear, bots, agentes) entram aqui
+ORIGENS = ("github", "esteira")  # esteira: eventos publicados pelos próprios jobs
 MODOS = ("nuvem", "interativo")
 AVALIACOES = ("util", "nao_util")
 FECHAMENTOS = ("entregue", "integrada", "descartada")
@@ -85,7 +85,7 @@ def validar_evento(evento: Any, fases: Iterable[str]) -> None:
         for campo in ("id", "titulo", "tipo"):
             _texto(tarefa, campo, f"tarefa.{campo}")
 
-        if evento.get("fase") not in set(fases):
+        if not isinstance(evento.get("fase"), str) or evento["fase"] not in set(fases):
             raise EventoInvalido(f"fase: desconhecida ({evento.get('fase')!r})")
         _participante(evento.get("participante"), "participante")
         _texto(evento, "acao", "acao")

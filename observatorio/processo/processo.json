@@ -1,5 +1,5 @@
 {
-  "versao": "rascunho-v2.7",
+  "versao": "rascunho-v2.9",
   "titulo": "Do card à produção",
   "principios": [
     "Três fontes de verdade: o Linear guarda a intenção, o GitHub e o CI guardam a evidência, o sistema de entrega guarda o que está em produção.",
@@ -40,7 +40,7 @@
       "id": "card",
       "ordem": 1,
       "nome": "Nasce o card",
-      "estado_linear": "Recebida",
+      "estado_linear": "Backlog",
       "rigida": false,
       "resumo": "O humano cria do jeito que a demanda surgir, já com a prioridade. Em minutos o analista do card publica a análise técnica com o rascunho do aceite, num comentário único que ele atualiza quando o card muda."
     },
@@ -58,9 +58,9 @@
       "id": "aceite",
       "ordem": 3,
       "nome": "Fecha o aceite",
-      "estado_linear": "Em desenho → Pronta",
+      "estado_linear": "Backlog → Todo",
       "rigida": true,
-      "resumo": "Único ponto rígido: o card só fica 'Pronta' com o aceite confirmado. O humano revisa o rascunho do analista do card; nos defeitos, descreve os passos de reprodução."
+      "resumo": "Único ponto rígido: o aceite fica na descrição do card e o humano o confirma movendo o card para Todo. O porteiro registra a versão do contrato ou devolve o card para Backlog com o que falta."
     },
     {
       "id": "plano",
@@ -76,9 +76,9 @@
       "id": "implementa",
       "ordem": 5,
       "nome": "Implementa",
-      "estado_linear": "Em implementação",
+      "estado_linear": "In Progress",
       "rigida": false,
-      "resumo": "Implementa a partir do aceite, com o método a critério do dev; o card continua vivo. A branch leva o ID do card no nome, e a integração nativa do Linear faz o vínculo. Mudou o esperado, sai nova versão do contrato e a candidata fica suspensa."
+      "resumo": "Implementa a partir do aceite confirmado, com o método a critério do dev. Um card por PR, numa branch LAB-<n>-descricao-curta. Mudou o esperado, o aceite é editado no card, que volta para nova confirmação."
     },
     {
       "id": "valida",
@@ -162,12 +162,13 @@
     {
       "fase": "aceite",
       "participante": "humano",
-      "texto": "Revisa e confirma o aceite; nos defeitos, descreve os passos de reprodução; intenção nova é confirmada por quem pediu"
+      "texto": "Copia o rascunho para a descrição, ajusta e confirma movendo o card para Todo; nos defeitos, descreve os passos de reprodução"
     },
     {
       "fase": "aceite",
       "participante": "bot",
-      "texto": "Valida a completude e barra 'Pronta' sem aceite"
+      "texto": "Porteiro: confere a completude; registra a confirmação e a versão do contrato, ou devolve o card para Backlog",
+      "detalhe": "Sem modelo. Aceite alterado depois de confirmado volta uma vez para nova confirmação. O bloqueio efetivo de quem pula a coluna é o check do PR, na fase 6."
     },
     {
       "fase": "aceite",
@@ -216,14 +217,14 @@
     {
       "fase": "implementa",
       "participante": "humano",
-      "texto": "Quem implementa, a partir do aceite e com o método que preferir; branch com o ID do card"
+      "texto": "Move o card para In Progress e implementa a partir do aceite; branch LAB-<n>-descricao-curta; abre o PR pelo modelo"
     },
     {
       "fase": "implementa",
       "participante": "bot",
       "texto": "Hooks locais; pacote de contexto com hash",
       "standby": true,
-      "detalhe": "O vínculo da branch e do PR ao card vem da integração nativa do Linear (ID do card no nome da branch). O pacote de contexto é montado no CI, na verificação."
+      "detalhe": "O vínculo do PR com o card vem do nome da branch. A integração do Linear com o GitHub, quando conectada, entra só com o vínculo: sem mudança automática de estado e sem linkbacks."
     },
     {
       "fase": "implementa",
@@ -235,8 +236,8 @@
     {
       "fase": "implementa",
       "participante": "teste",
-      "texto": "Cobrem os critérios do aceite; nos defeitos, teste de regressão que falha sem a correção",
-      "detalhe": "O esperado vem do aceite, não do código. A ordem de trabalho (teste antes ou depois) é do dev."
+      "texto": "Cada critério do aceite tem um teste que o cita; nos defeitos, teste de regressão que falha sem a correção",
+      "detalhe": "pytest: @pytest.mark.criterio(card, critério); Vitest e Playwright: prefixo [LAB-n Cx] no título. O esperado vem do aceite, não do código. A leitura das citações pelos coletores entra na fase 6."
     },
     {
       "fase": "implementa",

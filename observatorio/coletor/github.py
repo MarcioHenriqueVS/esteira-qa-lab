@@ -37,10 +37,24 @@ CONCLUSAO_JOB = {
     "stale": "cancelado",
 }
 _PR_NO_COMMIT = re.compile(r"\(#(\d+)\)")
+# Convenção da fase 5 (decisão 0008): a branch de um card é LAB-<n>-descricao-curta.
+_BRANCH_DO_CARD = re.compile(r"^(LAB-[0-9]{1,6})-[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
 def _tarefa_pr(pr: Dict[str, Any]) -> Dict[str, str]:
     return {"id": f"PR-{pr['number']}", "titulo": pr["title"], "tipo": "pr", "url": pr["html_url"]}
+
+
+def _vinculo(pr: Optional[Dict[str, Any]], repo: str) -> Dict[str, str]:
+    """PR e, quando a branch segue a convenção inteira e é do próprio repositório, o card. Vai no `ref` do evento."""
+    if not pr:
+        return {}
+    vinculo = {"pr": str(pr["number"])}
+    cabeca = pr.get("head") or {}
+    achado = _BRANCH_DO_CARD.match(cabeca.get("ref") or "")
+    if achado and (cabeca.get("repo") or {}).get("full_name") == repo:
+        vinculo["card"] = achado.group(1)
+    return vinculo
 
 
 def _pr_da_execucao(
@@ -49,36 +63,44 @@ def _pr_da_execucao(
     prs_por_numero: Dict[int, Dict[str, Any]],
     prs_por_branch: Dict[str, List[Dict[str, Any]]],
 ) -> Optional[Dict[str, Any]]:
-    """Número em alguma decisão da execução; senão o PR associado pela API; senão o da branch aberto na execução."""
+    """O PR associado pelo GitHub; senão o número numa decisão da execução; senão o da branch, aberto na execução.
+
+    Em qualquer caso, o PR só vale se a branch e o repositório de origem da execução forem os do PR: a
+    execução de um fork nunca entra no PR (nem no card) de outro repositório. Na divergência, fica separada.
+    """
+    momento = execucao["created_at"]
+    origem = (execucao.get("head_repository") or {}).get("full_name")
+    branch = execucao.get("head_branch") or ""
+
+    def compativel(pr: Dict[str, Any]) -> bool:
+        cabeca = pr.get("head") or {}
+        return origem is not None and cabeca.get("ref") == branch and (cabeca.get("repo") or {}).get("full_name") == origem
+
+    for associado in execucao.get("pull_requests") or []:
+        pr = prs_por_numero.get(associado.get("number"))
+        if pr:
+            return pr if compativel(pr) else None
     for decisao in decisoes_da_execucao:
         numero = (decisao or {}).get("pr")
         if isinstance(numero, (int, str)) and str(numero).isdigit() and int(numero) in prs_por_numero:
-            return prs_por_numero[int(numero)]
-    for associado in execucao.get("pull_requests") or []:
-        if associado.get("number") in prs_por_numero:
-            return prs_por_numero[associado["number"]]
+            pr = prs_por_numero[int(numero)]
+            return pr if compativel(pr) else None
     # Fallback pela branch: só PR aberto naquele momento, do mesmo repositório de origem, e único.
-    momento = execucao["created_at"]
-    origem = (execucao.get("head_repository") or {}).get("full_name")
-    candidatos = [
-        p for p in prs_por_branch.get(execucao.get("head_branch") or "", [])
-        if p["created_at"] <= momento
-        and (not p.get("closed_at") or p["closed_at"] >= momento)
-        and origem is not None
-        and ((p["head"].get("repo") or {}).get("full_name") == origem)
-    ]
+    candidatos = [p for p in prs_por_branch.get(branch, [])
+                  if p["created_at"] <= momento and (not p.get("closed_at") or p["closed_at"] >= momento) and compativel(p)]
     return candidatos[0] if len(candidatos) == 1 else None
 
 
 def _pr_do_push(execucao: Dict[str, Any], prs: List[Dict[str, Any]]):
-    """Entre os PRs mesclados na main: SHA do merge; na falta, o "(#N)" da primeira linha do commit."""
+    """Entre os PRs mesclados na main: (PR, conferido pelo SHA do merge?). Na falta do SHA, o "(#N)" do commit,
+    que é só indicação: vira referência no evento, sem ligar o push ao PR nem a um card."""
     mesclados = {p["number"]: p for p in prs if p.get("merged_at") and (p.get("base") or {}).get("ref") == "main"}
     for pr in mesclados.values():
         if pr.get("merge_commit_sha") == execucao["head_sha"]:
-            return pr
+            return pr, True
     linhas = ((execucao.get("head_commit") or {}).get("message") or "").splitlines()
     achado = _PR_NO_COMMIT.search(linhas[0]) if linhas else None
-    return mesclados.get(int(achado.group(1))) if achado else None
+    return (mesclados.get(int(achado.group(1))) if achado else None), False
 
 
 def eventos_do_github(
@@ -86,6 +108,7 @@ def eventos_do_github(
     execucoes: List[Dict[str, Any]],
     jobs: Dict[Chave, List[Dict[str, Any]]],
     decisoes: Dict[Chave, Optional[Dict[str, Any]]],
+    repo: str = REPO,
 ) -> List[Dict[str, Any]]:
     eventos: List[Dict[str, Any]] = []
     prs_por_numero = {p["number"]: p for p in prs}
@@ -96,7 +119,7 @@ def eventos_do_github(
     for pr in sorted(prs, key=lambda p: p["number"]):
         tarefa = _tarefa_pr(pr)
         base = {"versao": 1, "origem": "github", "tarefa": tarefa, "motivo": None, "simulacao": False,
-                "evidencias": [{"rotulo": f"PR #{pr['number']}", "url": pr["html_url"]}]}
+                "evidencias": [{"rotulo": f"PR #{pr['number']}", "url": pr["html_url"]}], "ref": _vinculo(pr, repo)}
         eventos.append({**base, "id": f"gh-pr-{pr['number']}-aberto", "fase": "implementa",
                         "participante": {"tipo": "humano", "nome": "autor do PR"},
                         "acao": f"Abre o PR #{pr['number']}", "resultado": "info",
@@ -117,7 +140,7 @@ def eventos_do_github(
         tentativas = range(1, (execucao.get("run_attempt") or 1) + 1)
         decisoes_da_execucao = [decisoes.get((ident, n)) for n in tentativas]
         # Vínculo resolvido uma vez por execução e aplicado a todas as tentativas.
-        contexto = _contexto_da_execucao(execucao, decisoes_da_execucao, prs, prs_por_numero, prs_por_branch)
+        contexto = _contexto_da_execucao(execucao, decisoes_da_execucao, prs, prs_por_numero, prs_por_branch, repo)
         for tentativa in tentativas:
             chave = (ident, tentativa)
             if chave in jobs:
@@ -125,8 +148,9 @@ def eventos_do_github(
     return eventos
 
 
-def _contexto_da_execucao(execucao, decisoes_da_execucao, prs, prs_por_numero, prs_por_branch):
-    """(tarefa, fase fixa, prefixo da ação, simulação) da execução inteira."""
+def _contexto_da_execucao(execucao, decisoes_da_execucao, prs, prs_por_numero, prs_por_branch, repo):
+    """(tarefa, fase fixa, prefixo da ação, simulação, vínculo com PR e card) da execução inteira."""
+    vinculo: Dict[str, str] = {}
     ident = execucao["id"]
     evento_gh = execucao.get("event")
     fase_fixa: Optional[str] = None
@@ -134,13 +158,19 @@ def _contexto_da_execucao(execucao, decisoes_da_execucao, prs, prs_por_numero, p
     simulacao = False
     if evento_gh == "pull_request":
         pr = _pr_da_execucao(execucao, decisoes_da_execucao, prs_por_numero, prs_por_branch)
+        vinculo = _vinculo(pr, repo)
         branch = execucao.get("head_branch")
         tarefa = _tarefa_pr(pr) if pr else {"id": f"EXEC-{ident}", "titulo": f"Execução {ident} (branch {branch}, sem PR vinculado)",
                                             "tipo": "execucao", "url": execucao["html_url"]}
     elif evento_gh == "push":
-        pr = _pr_do_push(execucao, prs)
+        pr, pelo_sha = _pr_do_push(execucao, prs)
         sha7 = execucao["head_sha"][:7]
-        tarefa = _tarefa_pr(pr) if pr else {"id": f"MAIN-{sha7}", "titulo": f"Push na main {sha7}", "tipo": "main"}
+        if pr and pelo_sha:
+            vinculo = _vinculo(pr, repo)
+            tarefa = _tarefa_pr(pr)
+        else:  # sem o SHA do merge conferido, o push fica na tarefa dele; o "(#N)" do commit vai só como referência
+            vinculo = {"pr": str(pr["number"])} if pr else {}
+            tarefa = {"id": f"MAIN-{sha7}", "titulo": f"Push na main {sha7}", "tipo": "main"}
         fase_fixa = "integra"
         prefixo = "CI pós-merge: "
     else:
@@ -152,10 +182,10 @@ def _contexto_da_execucao(execucao, decisoes_da_execucao, prs, prs_por_numero, p
             "tipo": "simulacao" if simulacao else "disparo",
             "url": execucao["html_url"],
         }
-    return tarefa, fase_fixa, prefixo, simulacao
+    return tarefa, fase_fixa, prefixo, simulacao, vinculo
 
 
-def _eventos_da_tentativa(execucao, tentativa, jobs_tentativa, decisao, tarefa, fase_fixa, prefixo, simulacao):
+def _eventos_da_tentativa(execucao, tentativa, jobs_tentativa, decisao, tarefa, fase_fixa, prefixo, simulacao, vinculo):
     ident = execucao["id"]
     checks = {c.get("check"): c for c in (decisao or {}).get("checks") or [] if isinstance(c, dict)}
     eventos = []
@@ -201,7 +231,7 @@ def _eventos_da_tentativa(execucao, tentativa, jobs_tentativa, decisao, tarefa, 
             "evidencias": [{"rotulo": f"execução {ident}, tentativa {tentativa}",
                             "url": job.get("html_url") or execucao["html_url"]}],
             "simulacao": simulacao,
-            "ref": {"sha": execucao["head_sha"], "execucao": str(ident), "tentativa": str(tentativa)},
+            "ref": {"sha": execucao["head_sha"], "execucao": str(ident), "tentativa": str(tentativa), **vinculo},
         })
     return eventos
 
@@ -262,4 +292,4 @@ def coletar_github(cache: Path, repo: str = REPO) -> Tuple[List[Dict[str, Any]],
     na_fila = sum(1 for lista in jobs.values() for j in lista if not j.get("started_at") and j.get("status") != "completed")
     if na_fila:
         avisos.append(f"{na_fila} job(s) ainda na fila: não entram como trabalho.")
-    return eventos_do_github(prs, execucoes, jobs, decisoes), avisos
+    return eventos_do_github(prs, execucoes, jobs, decisoes, repo), avisos
