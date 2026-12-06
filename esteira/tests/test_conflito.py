@@ -292,8 +292,9 @@ class FalsoGitHub:
             return next(c for c in self.comentarios if str(c["id"]) == unico[1])
         if "/comments" in caminho:
             return self.comentarios
-        if caminho.endswith("/files?per_page=100"):
-            return self.arquivos
+        if "/files?per_page=100" in caminho:  # a revisão pagina (&page=N); só a primeira página tem arquivos
+            pagina = re.search(r"&page=([0-9]+)$", caminho)
+            return self.arquivos if pagina is None or pagina[1] == "1" else []
         if caminho.endswith("/artifacts?per_page=100"):
             return {"artifacts": [{"id": n, "name": nome, "size_in_bytes": 10} for n, nome in enumerate(self.artefatos)]}
         if "/actions/workflows/" in caminho:

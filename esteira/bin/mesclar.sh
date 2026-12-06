@@ -39,7 +39,7 @@ print("\n".join(caminhos))
 
 # Arquivos de controle: executam os checks obrigatórios, produzem evidência, decidem ou definem
 # quem decide. A mesma lista do .github/CODEOWNERS (decisão 0013; test_regras.py confere).
-padrao='^(\.github/|esteira/|e2e/|docker-compose\.yml$|app/backend/pyproject\.toml$|app/backend/uv\.lock$|app/backend/tests/conftest\.py$|app/frontend/package\.json$|app/frontend/package-lock\.json$|app/frontend/vite\.config\.ts$|app/frontend/vitest-resultado\.ts$)'
+padrao='^(\.github/|esteira/|e2e/|docs/guias/|docker-compose\.yml$|app/backend/pyproject\.toml$|app/backend/uv\.lock$|app/backend/tests/conftest\.py$|app/frontend/package\.json$|app/frontend/package-lock\.json$|app/frontend/vite\.config\.ts$|app/frontend/vitest-resultado\.ts$)'
 controles="$(printf '%s\n' "$arquivos" | grep -E "$padrao" || true)"
 if [ -n "$controles" ]; then
   echo "O PR altera arquivos de controle da esteira:"

@@ -46,11 +46,12 @@ class TestControles(unittest.TestCase):
         arquivos = [a for a in feito.stdout.splitlines() if a] + [
             ".github/CODEOWNERS", ".github/pull_request_template.md", ".github/workflows/novo.yml", "esteira/bin/novo.py",
             "app/backend/uv.lock", "app/frontend/package-lock.json", "app/frontend/src/App.tsx", "app/backend/src/x.py",
-            "docker-compose.yml", "docker-compose.override.yml", "e2e/tests/novo.spec.ts", "docs/decisoes/0099.md"]
+            "docker-compose.yml", "docker-compose.override.yml", "e2e/tests/novo.spec.ts", "docs/decisoes/0099.md",
+            "docs/guias/novo.md"]
         mesclar = padrao_do_mesclar()
         divergentes = [a for a in arquivos if bool(mesclar.search(a)) != tem_dono(a)]
         self.assertEqual(divergentes, [])
-        self.assertTrue(tem_dono(".github/CODEOWNERS") and tem_dono("app/frontend/package-lock.json"))
+        self.assertTrue(tem_dono(".github/CODEOWNERS") and tem_dono("app/frontend/package-lock.json") and tem_dono("docs/guias/backend.md"))
         self.assertFalse(tem_dono("app/frontend/src/App.tsx") or tem_dono("docker-compose.override.yml"))
 
 
