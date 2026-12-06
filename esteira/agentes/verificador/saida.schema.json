@@ -1,0 +1,172 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "cenarios",
+    "fora_do_navegador"
+  ],
+  "$defs": {
+    "alvo": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "papel": {
+          "type": "string"
+        },
+        "nome": {
+          "type": "string"
+        },
+        "texto": {
+          "type": "string"
+        },
+        "rotulo": {
+          "type": "string"
+        },
+        "id_de_teste": {
+          "type": "string"
+        },
+        "ordem": {
+          "type": "integer"
+        }
+      }
+    }
+  },
+  "properties": {
+    "cenarios": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "criterio",
+          "perfil",
+          "tela",
+          "passos"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "criterio": {
+            "type": "string"
+          },
+          "perfil": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tela": {
+            "type": "string",
+            "enum": [
+              "desktop",
+              "celular"
+            ]
+          },
+          "passos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "acao"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "acao": {
+                  "type": "string",
+                  "enum": [
+                    "abrir",
+                    "clicar",
+                    "preencher",
+                    "tecla",
+                    "esperar_visivel",
+                    "esperar_ausente",
+                    "esperar_texto",
+                    "esperar_caminho",
+                    "geometria",
+                    "sem_sobreposicao"
+                  ]
+                },
+                "caminho": {
+                  "type": "string"
+                },
+                "alvo": {
+                  "$ref": "#/$defs/alvo"
+                },
+                "alvos": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/alvo"
+                  }
+                },
+                "valor": {
+                  "type": "string"
+                },
+                "tecla": {
+                  "type": "string",
+                  "enum": [
+                    "Enter",
+                    "Tab",
+                    "Escape"
+                  ]
+                },
+                "modo": {
+                  "type": "string",
+                  "enum": [
+                    "igual",
+                    "contem"
+                  ]
+                },
+                "texto": {
+                  "type": "string"
+                },
+                "regras": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "visivel",
+                      "na_tela",
+                      "sem_corte"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "fora_do_navegador": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "criterio",
+          "motivo"
+        ],
+        "properties": {
+          "criterio": {
+            "type": "string"
+          },
+          "motivo": {
+            "type": "string",
+            "enum": [
+              "so-na-api",
+              "so-no-banco",
+              "so-em-log",
+              "desempenho",
+              "outra-tela-fora-do-preview"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

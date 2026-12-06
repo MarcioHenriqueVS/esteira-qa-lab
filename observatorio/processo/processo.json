@@ -1,5 +1,5 @@
 {
-  "versao": "rascunho-v2.11",
+  "versao": "rascunho-v2.12",
   "titulo": "Do card à produção",
   "principios": [
     "Três fontes de verdade: o Linear guarda a intenção, o GitHub e o CI guardam a evidência, o sistema de entrega guarda o que está em produção.",
@@ -92,9 +92,9 @@
       "id": "verifica",
       "ordem": 7,
       "nome": "Verifica",
-      "estado_linear": "Em verificação",
+      "estado_linear": "Ready to test",
       "rigida": false,
-      "resumo": "Preview com dados sintéticos; confirmada a prontidão, o verificador independente executa o plano e explora."
+      "resumo": "O dev move o card para Ready to test. O agente escreve, a partir do aceite, o roteiro de verificação; um navegador o executa num preview isolado, sem chaves; o relatório vai para o card e a pessoa decide."
     },
     {
       "id": "integra",
@@ -279,22 +279,27 @@
     {
       "fase": "verifica",
       "participante": "humano",
-      "texto": "Na transição, revisa a evidência; na trilha qualificada, só audita"
+      "texto": "Move o card para Ready to test; lê o relatório e move para Test Approved ou Test Failed (QA)"
     },
     {
       "fase": "verifica",
       "participante": "bot",
-      "texto": "Sobe o preview, confirma a prontidão, publica o relatório no card"
+      "texto": "Confere a versão e o aceite, reserva a verificação no card, sobe o preview isolado e publica o relatório",
+      "detalhe": "O preview e o navegador ficam numa rede interna, sem saída e sem segredo; o resultado volta como dado e é conferido contra o roteiro. Uma verificação por versão e por aceite, com teto por card.",
+      "em_espera": "relatório também no PR, se fizer falta"
     },
     {
       "fase": "verifica",
       "participante": "agente",
-      "texto": "Nuvem: verificador independente, identidade própria e sem escrita"
+      "texto": "Nuvem: verificador independente; escreve o roteiro de verificação a partir do aceite, sem escrita e sem rodar nada",
+      "detalhe": "Lê o aceite confirmado e o código da versão só para achar os elementos; o esperado vem do aceite. Um roteiro é uma lista fechada de ações e asserções, conferida antes de rodar.",
+      "em_espera": "navegação interativa do agente, quando houver um intermediário entre o executor sem chaves e o modelo"
     },
     {
       "fase": "verifica",
       "participante": "teste",
-      "texto": "E2E, comparação entre versões, estado + geometria + pixels, invariantes"
+      "texto": "O roteiro no navegador: estado, texto e geometria (visível, na tela, sem corte, sem sobreposição)",
+      "em_espera": "comparação de pixels entre versões e invariantes automáticos"
     },
     {
       "fase": "verifica",

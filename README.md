@@ -121,6 +121,16 @@ Segunda e terceira fatias da fase 6 (decisões 0010 e 0011). O `esteira` coleta 
 
 O agente do PR é consultivo e fica desligado até a variável `AGENTE_DO_PR` valer `ligado`: explica cada item no mesmo comentário e, quando o CI reprova, publica a triagem da falha com a correção proposta. Os dois checks estão em observação: não bloqueiam o merge.
 
+## Verificador independente
+
+Fase 7 (decisão 0012). Quando o card vai para "Ready to test", o agente escreve, a partir do aceite confirmado, um roteiro de verificação. Um navegador executa o roteiro num preview da versão, numa rede isolada e sem chave nenhuma, e o relatório vai para o card. Quem move o card para "Test Approved" ou "Test Failed" é a pessoa.
+
+```bash
+gh workflow run verificador.yml -f card=LAB-12   # verifica agora o card LAB-12
+```
+
+A agenda liga com a variável `VERIFICADOR_AGENDA=ligada`.
+
 ## Estado
 
 M0 (esteira mínima) concluído: ver `docs/aceites/M0-esteira-minima.md`. Fases 1, 3 e 5 do processo (analista do card, porteiro do aceite e convenções da implementação) implementadas: ver `docs/aceites/F1-analista-do-card.md`, `docs/aceites/F3-porteiro-do-aceite.md` e `docs/aceites/F5-implementacao.md`.
