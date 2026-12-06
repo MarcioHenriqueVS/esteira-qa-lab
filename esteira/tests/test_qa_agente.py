@@ -1,7 +1,6 @@
 """Agente QA no navegador (decisão 0015): relatório, veredito, capturas, código, banco e protocolo do navegador."""
 
 import base64
-import importlib.util
 import json
 import os
 import struct
@@ -23,7 +22,6 @@ import qa_navegador as qn  # noqa: E402
 PERFIS = {"operador_alfa": {"email": "ana@alfa.example", "descricao": "Ana"}, "consulta_alfa": {"email": "caio@alfa.example", "descricao": "Caio"}}
 CFG = {"tetos": {"capturas": 2}, "max_bytes_captura": 3_000_000}
 ANA = "ana@alfa.example"
-COM_PGLAST = importlib.util.find_spec("pglast") is not None
 
 
 def png(largura=4, altura=3):
@@ -221,7 +219,6 @@ class TestCodigo(unittest.TestCase):
 
 
 class TestBanco(unittest.TestCase):
-    @unittest.skipUnless(COM_PGLAST, "pglast não instalado (o job do QA instala)")
     def test_so_um_select_sem_escrita_em_nenhum_nivel(self):
         self.assertEqual(qf.consulta_permitida("select email, perfil from usuario where empresa_id = 1 -- fim"),
                          (None, "SELECT email, perfil FROM usuario WHERE empresa_id = 1"))
