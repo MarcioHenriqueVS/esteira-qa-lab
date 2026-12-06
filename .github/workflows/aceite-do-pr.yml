@@ -1,0 +1,145 @@
+# Fase 6 do processo: o check do aceite do PR (decisão 0009).
+# Workflow confiável: roda só código da main e nunca baixa o código do PR. Depois de cada
+# execução do `esteira` num PR, confere a execução pela API, lê a evidência dela como dado,
+# lê o card no Linear e publica o commit status `aceite` no SHA conferido.
+# O disparo manual serve ao mesclar.sh (conferência na hora do merge) e a diagnóstico.
+name: aceite-do-pr
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch'
+      && format('aceite do PR {0} {1}', inputs.pr, inputs.pedido)
+      || format('aceite depois da esteira {0}', github.event.workflow_run.id) }}
+
+on:
+  workflow_run:
+    workflows: [esteira]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Número do PR"
+        type: string
+        required: true
+      execucao:
+        description: "Execução do esteira a conferir (vazio: a oficial mais recente do head do PR)"
+        type: string
+        default: ""
+      tentativa:
+        description: "Tentativa esperada dessa execução"
+        type: string
+        default: ""
+      sha:
+        description: "SHA esperado do head do PR (vazio: só diagnóstico, não publica status)"
+        type: string
+        default: ""
+      pedido:
+        description: "Identificador do pedido (usado pelo mesclar.sh para achar esta execução)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+# Uma conferência por vez para cada SHA: os status saem na ordem das execuções.
+concurrency:
+  group: aceite-${{ github.event.workflow_run.head_sha || inputs.sha || format('pr-{0}', inputs.pr) }}
+  cancel-in-progress: false
+
+env:
+  RUN_ID: ${{ github.run_id }}
+  RUN_ATTEMPT: ${{ github.run_attempt }}
+  LINEAR_WORKSPACE_UUID: ${{ vars.LINEAR_WORKSPACE_UUID }}
+  LINEAR_TIME_UUID: ${{ vars.LINEAR_TIME_UUID }}
+  LINEAR_PUBLICADOR_USUARIO_UUID: ${{ vars.LINEAR_PUBLICADOR_USUARIO_UUID }}
+
+jobs:
+  conferir:
+    if: >-
+      github.ref == 'refs/heads/main'
+      && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'pull_request')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: agentes
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      sha: ${{ steps.coletar.outputs.sha }}
+      pr: ${{ steps.coletar.outputs.pr }}
+      execucao: ${{ steps.coletar.outputs.execucao }}
+      tentativa: ${{ steps.coletar.outputs.tentativa }}
+      resultado: ${{ steps.conferir.outputs.resultado }}
+    steps:
+      # Sempre a main: num workflow_run o código do PR nunca é baixado.
+      - name: Baixar a main
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Preparar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Conferir a execução da esteira e ler a evidência
+        id: coletar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ESTEIRA_EXECUCAO: ${{ github.event.workflow_run.id || inputs.execucao }}
+          ESTEIRA_TENTATIVA: ${{ github.event.workflow_run.run_attempt || inputs.tentativa }}
+          PEDIDO_PR: ${{ inputs.pr }}
+          PEDIDO_SHA: ${{ github.event.workflow_run.head_sha || inputs.sha }}
+          PEDIDO_ID: ${{ inputs.pedido }}
+        run: python3 esteira/bin/aceite_pr.py coletar --privado "$RUNNER_TEMP/privado"
+      - name: Conferir o card e decidir
+        id: conferir
+        env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+        run: python3 esteira/bin/aceite_pr.py conferir --privado "$RUNNER_TEMP/privado" --saida saida
+      - name: Apagar os dados do runner
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/privado"
+      - name: Publicar o resultado do check
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: aceite-${{ github.run_attempt }}
+          path: saida/aceite.json
+          if-no-files-found: ignore
+      - name: Publicar os eventos
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: eventos-aceite-${{ github.run_attempt }}
+          path: saida/eventos.json
+          if-no-files-found: ignore
+
+  # O token que escreve o status fica só neste job, que não vê a chave do Linear.
+  publicar:
+    needs: conferir
+    if: ${{ !cancelled() && needs.conferir.outputs.sha != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - name: Baixar a main
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Preparar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Publicar o status no SHA conferido
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA_CONFERIDO: ${{ needs.conferir.outputs.sha }}
+          PR_CONFERIDO: ${{ needs.conferir.outputs.pr }}
+          EXECUCAO_CONFERIDA: ${{ needs.conferir.outputs.execucao }}
+          TENTATIVA_CONFERIDA: ${{ needs.conferir.outputs.tentativa }}
+          RESULTADO: ${{ needs.conferir.outputs.resultado }}
+        run: python3 esteira/bin/aceite_pr.py publicar

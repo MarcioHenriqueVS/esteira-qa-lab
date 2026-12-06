@@ -1,5 +1,5 @@
 {
-  "versao": "rascunho-v2.9",
+  "versao": "rascunho-v2.10",
   "titulo": "Do card à produção",
   "principios": [
     "Três fontes de verdade: o Linear guarda a intenção, o GitHub e o CI guardam a evidência, o sistema de entrega guarda o que está em produção.",
@@ -84,9 +84,9 @@
       "id": "valida",
       "ordem": 6,
       "nome": "Valida a candidata (CI)",
-      "estado_linear": "Em implementação",
+      "estado_linear": "In Review",
       "rigida": false,
-      "resumo": "Confere que o PR tem card com aceite confirmado; risco e checks obrigatórios calculados pelo diff e pelos rótulos do card; checks rápidos. Quando a branch recebe a main, a resolução de conflito é verificada."
+      "resumo": "Checks rápidos da candidata e o check do aceite: o PR tem card com aceite confirmado e cada critério tem um teste que o cita e passou. A seguir: a resolução de conflito, quando a branch recebe a main."
     },
     {
       "id": "verifica",
@@ -254,8 +254,9 @@
     {
       "fase": "valida",
       "participante": "bot",
-      "texto": "Exige card com aceite confirmado, calcula o risco e os checks pelo diff e pelos rótulos, roda o CI, aplica a política; isola a resolução de conflito",
-      "detalhe": "PR sem card vinculado ou sem aceite confirmado: inconclusivo, bloqueia. Quando a branch recebeu a main: --remerge-diff e range-diff isolam o que o dev decidiu e acusam código ou teste da main que sumiu."
+      "texto": "Roda o CI e aplica a política; check do aceite: card confirmado e critérios cobertos; isola a resolução de conflito",
+      "detalhe": "O check do aceite roda num workflow confiável, depois do CI: lê a evidência como dado, lê o card e publica o status. Sem card, sem aceite confirmado ou sem evidência: inconclusivo. Critério sem teste aprovado: reprovado. Quando a branch recebeu a main: --remerge-diff e testes da base removidos ou alterados (próxima fatia).",
+      "em_espera": "cálculo de risco e de trilhas, até existir uma segunda trilha"
     },
     {
       "fase": "valida",
@@ -267,12 +268,13 @@
     {
       "fase": "valida",
       "participante": "teste",
-      "texto": "Build, contratos, integração; testes da main desde a base da branch"
+      "texto": "Build, contratos, integração; cada teste registra o critério que cita; testes da main desde a base da branch"
     },
     {
       "fase": "valida",
       "participante": "regra",
-      "texto": "Política de avanço; política de risco e de trilhas"
+      "texto": "Política de avanço, com o modo do check do aceite (observação ou obrigatório)",
+      "em_espera": "política de risco e de trilhas"
     },
     {
       "fase": "verifica",

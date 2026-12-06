@@ -198,11 +198,12 @@ jobs:
         run: npm run typecheck
       - id: vitest
         name: Testes do front
-        if: ${{ !cancelled() && steps.dependencias.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.dependencias.outcome == 'success' && steps.controles.outcome == 'success' }}
         working-directory: app/frontend
         env:
           LAB_RESULTADO_VITEST: ${{ github.workspace }}/resultados/vitest.json
-        run: npm test
+        # O reporter que grava a evidência vem dos controles (base), não da candidata.
+        run: npx vitest run --reporter=default --reporter="$CONTROLES/app/frontend/vitest-resultado.ts"
       - id: build
         name: Build
         if: ${{ !cancelled() && steps.dependencias.outcome == 'success' }}
@@ -332,7 +333,8 @@ jobs:
         env:
           LAB_SHA_ESPERADO: ${{ env.SHA }}
           LAB_SIMULAR_FALHA: ${{ env.SIMULAR == 'falha' && '1' || '0' }}
-        run: npx playwright test
+        # O reporter que grava a evidência vem dos controles (base), não da candidata.
+        run: npx playwright test --reporter="$CONTROLES/e2e/reporter-resultado.ts"
       - name: Diagnóstico do ambiente (sem log bruto)
         if: failure()
         run: |

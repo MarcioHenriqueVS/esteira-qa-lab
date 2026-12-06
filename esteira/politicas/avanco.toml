@@ -2,10 +2,16 @@
 # Mudança aqui muda o comportamento da esteira: justificar no commit e passar pela
 # revisão explícita de controles no merge.
 
-versao = "2026-11-29.3"
+versao = "2026-12-05.1"
 
 # Prazo para o ambiente da candidata ficar pronto (abaixo do timeout do job).
 prazo_prontidao_segundos = 150
+
+# Check do aceite do PR (decisão 0009): o PR tem card com aceite confirmado e cada critério
+# tem um teste que o cita e passou. "observacao": o resultado é publicado e não bloqueia o
+# merge; "obrigatorio": o mesclar.sh exige o resultado aprovado, conferido na hora do merge.
+[aceite]
+modo = "observacao"
 
 [[checks]]
 nome = "backend"

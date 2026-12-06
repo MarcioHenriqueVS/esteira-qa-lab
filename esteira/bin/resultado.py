@@ -17,12 +17,20 @@ o resultado é inconclusivo.
 import argparse
 import hashlib
 import json
+import re
 import tomllib
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
 APROVADO, REPROVADO, INCONCLUSIVO = "aprovado", "reprovado", "inconclusivo"
+
+# Formato da evidência do job: 2 quando todos os relatórios trazem as citações de critério
+# (decisão 0009); 1 quando algum relatório é de coletor antigo, está ausente ou ilegível.
+FORMATO_COM_CITACOES = 2
+_CARD = re.compile(r"^[A-Z]{2,10}-[0-9]{1,6}$")
+_CRITERIO = re.compile(r"^C[0-9]{1,3}$")
+MAX_CITACOES = 2000
 
 
 @dataclass(frozen=True)
@@ -227,6 +235,65 @@ def classificar_playwright(
     return final, criterios
 
 
+def _estado_pytest(teste: dict) -> str:
+    fases = teste.get("fases")
+    if teste.get("falha_esperada") or not isinstance(fases, dict) or "call" not in fases:
+        return "outro"
+    desfechos = [f.get("desfecho") if isinstance(f, dict) else None for f in fases.values()]
+    if all(d == "passed" for d in desfechos):
+        return "passou"
+    return "falhou" if "failed" in desfechos else "outro"
+
+
+def reunir_citacoes(pytests: list[tuple[str, dict | None]], vitests: list[tuple[str, dict | None]],
+                    playwright: dict | None, tem_playwright: bool) -> list[dict[str, str]] | None:
+    """Citações (card, critério, runner, teste, estado) de todos os relatórios do job, num formato comum.
+
+    None quando não dá para afirmar nada: algum relatório não é do formato com citações (antigo,
+    ausente, ilegível), alguma citação está fora do formato, ou há citações demais. Lista vazia é
+    resposta completa: nenhum teste cita critério. Teste que espera falhar nunca conta como "passou".
+    """
+    relatorios = [d for _, d in pytests] + [d for _, d in vitests] + ([playwright] if tem_playwright else [])
+    if any(not d or d.get("formato") != FORMATO_COM_CITACOES for d in relatorios):
+        return None
+    brutas: list[tuple[str, object, object, str]] = []
+    for nome, dados in pytests:
+        for teste in dados.get("testes") or []:
+            if not isinstance(teste, dict) or not isinstance(teste.get("citacoes"), list) or not isinstance(teste.get("falha_esperada"), bool):
+                return None
+            brutas += [(nome, c, teste.get("id"), _estado_pytest(teste)) for c in teste["citacoes"]]
+    for nome, dados in vitests:
+        for teste in dados.get("testes") or []:
+            if not isinstance(teste, dict) or not isinstance(teste.get("citacoes"), list) or not isinstance(teste.get("falha_esperada"), bool):
+                return None
+            estado = {"pass": "passou", "fail": "falhou"}.get(teste.get("estado"), "outro")
+            brutas += [(nome, c, teste.get("id"), "outro" if teste.get("falha_esperada") else estado) for c in teste["citacoes"]]
+    if tem_playwright:
+        if not isinstance(playwright.get("citacoes"), list):
+            return None
+        for c in playwright["citacoes"]:
+            if not isinstance(c, dict):
+                return None
+            status, esperado = c.get("status"), c.get("esperado")
+            if esperado != "passed":
+                estado = "outro"
+            else:
+                estado = "passou" if status == "passed" else "falhou" if status in ("failed", "timedOut") else "outro"
+            brutas.append(("navegador", c, c.get("teste"), estado))
+    if len(brutas) > MAX_CITACOES:
+        return None
+    citacoes = []
+    for runner, citacao, teste, estado in brutas:
+        card = citacao.get("card") if isinstance(citacao, dict) else None
+        criterio = citacao.get("criterio") if isinstance(citacao, dict) else None
+        if not (isinstance(card, str) and _CARD.match(card) and isinstance(criterio, str) and _CRITERIO.match(criterio)):
+            return None
+        if not isinstance(teste, str) or not teste:
+            return None
+        citacoes.append({"card": card, "criterio": criterio, "runner": runner, "teste": teste[:200], "estado": estado})
+    return citacoes
+
+
 def decidir_job(fases: list[tuple[str, str]], execucoes: list[Achado]) -> Achado:
     falhas_preparacao = [classificar_fase(n, d) for n, d in fases if d != "success"]
     if falhas_preparacao:
@@ -266,17 +333,16 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     desfechos = dict(args.desfecho)
+    pytests = [(n, _ler_json(c)) for n, c in args.pytest]
+    vitests = [(n, _ler_json(c)) for n, c in args.vitest]
+    playwright = _ler_json(args.playwright) if args.playwright is not None else None
     execucoes = [classificar_checagem(n, d) for n, d in args.checagem]
-    execucoes += [aplicar_desfecho(n, classificar_pytest(n, _ler_json(c)), desfechos.get(n))
-                  for n, c in args.pytest]
-    execucoes += [aplicar_desfecho(n, classificar_vitest(n, _ler_json(c)), desfechos.get(n))
-                  for n, c in args.vitest]
+    execucoes += [aplicar_desfecho(n, classificar_pytest(n, d), desfechos.get(n)) for n, d in pytests]
+    execucoes += [aplicar_desfecho(n, classificar_vitest(n, d), desfechos.get(n)) for n, d in vitests]
     criterios: list[dict[str, str]] = []
     if args.playwright is not None:
         exigidas = {c: [i for i in ids.split(",") if i] for c, ids in args.afirmacoes}
-        achado, criterios = classificar_playwright(
-            _ler_json(args.playwright), args.criterio, exigidas
-        )
+        achado, criterios = classificar_playwright(playwright, args.criterio, exigidas)
         achado = aplicar_desfecho("navegador", achado, desfechos.get("navegador"))
         if achado.estado == INCONCLUSIVO:
             criterios = [{**c, "estado": INCONCLUSIVO} if c["estado"] == "passou" else c
@@ -295,6 +361,9 @@ def main(argv: list[str] | None = None) -> int:
         "execucoes": [{"estado": a.estado, "motivo": a.motivo} for a in execucoes],
         "criterios": criterios,
     }
+    citacoes = reunir_citacoes(pytests, vitests, playwright, args.playwright is not None)
+    resultado["formato_evidencia"] = FORMATO_COM_CITACOES if citacoes is not None else 1
+    resultado["citacoes"] = citacoes
 
     if args.manifesto:
         identidade = _ler_json(args.identidade) or {}

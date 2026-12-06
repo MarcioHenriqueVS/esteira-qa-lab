@@ -102,6 +102,15 @@ gh variable set PORTEIRO_AGENDA --body ligada     # liga a agenda (qualquer outr
 
 Quinta fase do processo (decisão 0008): sem automação própria, só convenções. Um card por PR, numa branch `LAB-<n>-descricao-curta`; cada critério do aceite tem um teste que o cita; o PR segue o modelo de `.github/pull_request_template.md`. No observatório, o PR junta-se à tarefa do card.
 
+## Check do aceite do PR
+
+Primeira fatia da fase 6 (decisão 0009): depois de cada execução do `esteira` num PR, o workflow `aceite-do-pr` confere que o PR tem card com aceite confirmado e que cada critério tem um teste que o cita e passou, e publica o status `aceite`. Começa em observação (`[aceite] modo` em `esteira/politicas/avanco.toml`): não bloqueia o merge.
+
+```bash
+gh workflow run aceite-do-pr.yml -f pr=12                              # diagnóstico: confere o PR 12 e não publica status
+gh workflow run aceite-do-pr.yml -f pr=12 -f sha=<sha do head do PR>   # confere e publica o status
+```
+
 ## Estado
 
 M0 (esteira mínima) concluído: ver `docs/aceites/M0-esteira-minima.md`. Fases 1, 3 e 5 do processo (analista do card, porteiro do aceite e convenções da implementação) implementadas: ver `docs/aceites/F1-analista-do-card.md`, `docs/aceites/F3-porteiro-do-aceite.md` e `docs/aceites/F5-implementacao.md`.
