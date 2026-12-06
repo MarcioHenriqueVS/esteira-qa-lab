@@ -70,6 +70,30 @@ services:
     tmpfs: ["/tmp", "/home/pwuser"]
     networks: [preview]
 
+  # Navegador do agente QA (decisão 0015): mesma imagem, só a rede interna, sem porta. Fala com o
+  # controlador por stdin/stdout (`docker compose run --rm -T qa-navegador`); não recebe chave nenhuma.
+  qa-navegador:
+    image: verificador-navegador
+    pull_policy: never
+    profiles: [qa]
+    working_dir: /controles
+    command: ["python3", "/controles/qa_navegador.py"]
+    environment:
+      SHA: ${SHA:?}
+      LAB_SENHA_SEED: ${LAB_SENHA_SEED:?}
+      VERIFICADOR_CONFIG: /config/config.json
+    volumes:
+      - ${CONTROLES:?}/esteira/bin:/controles:ro
+      - ${CONTROLES:?}/esteira/agentes/verificador:/config:ro
+    depends_on:
+      - web
+    user: pwuser
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp", "/home/pwuser"]
+    networks: [preview]
+
 networks:
   preview:
     # Sem saída para fora e, com o gateway isolado, sem endereço da bridge no host:

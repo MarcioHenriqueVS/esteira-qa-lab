@@ -291,8 +291,14 @@
       "fase": "verifica",
       "participante": "agente",
       "texto": "Nuvem: verificador independente; escreve o roteiro de verificação a partir do aceite, sem escrita e sem rodar nada",
-      "detalhe": "Lê o aceite confirmado e o código da versão só para achar os elementos; o esperado vem do aceite. Um roteiro é uma lista fechada de ações e asserções, conferida antes de rodar.",
-      "em_espera": "navegação interativa do agente, quando houver um intermediário entre o executor sem chaves e o modelo"
+      "detalhe": "Lê o aceite confirmado e o código da versão só para achar os elementos; o esperado vem do aceite. Um roteiro é uma lista fechada de ações e asserções, conferida antes de rodar."
+    },
+    {
+      "fase": "verifica",
+      "participante": "agente",
+      "texto": "Nuvem: QA no navegador; usa o sistema como uma pessoa, testa cada critério e explora em volta, avalia a interface e tira capturas como evidência",
+      "detalhe": "Disparo manual com o card em Ready to test. Lê o aceite e a descrição do PR, nunca o código. O navegador fica num contêiner sem chave, só na rede interna do preview; o veredito sai em código, com cada critério ligado a capturas do mesmo perfil. Relatório com as capturas no card e resumo no PR; consultivo.",
+      "em_espera": "preview por PR fora da VM do agente (como na Meetal) e o sandbox do Chromium"
     },
     {
       "fase": "verifica",

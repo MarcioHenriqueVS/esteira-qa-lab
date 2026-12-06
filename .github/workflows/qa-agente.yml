@@ -1,0 +1,215 @@
+# Fase 7 do processo: o agente QA no navegador (decisão 0015).
+# Disparo manual com o card em "Ready to test". O agente (Opus) usa o sistema pelo navegador, avalia a
+# interface, tira capturas como evidência e relata no card; o PR recebe um resumo. Consultivo: quem
+# move o card é uma pessoa.
+#   descobrir (Linear leitura) → qa (contexto com Linear leitura; preview; agente com a chave do modelo)
+#   → publicar (publicador: relatório e capturas no card, resumo no PR).
+# No laboratório o preview roda na mesma VM do agente (exceção da 0015 à 0004). O navegador fica num
+# contêiner sem chave, só na rede interna do preview, e fala com o agente por stdin/stdout.
+name: qa-agente
+
+on:
+  workflow_dispatch:
+    inputs:
+      card:
+        description: "Card do time LAB em Ready to test (ex.: LAB-5)"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-agente-${{ inputs.card }}
+  cancel-in-progress: false
+
+env:
+  RUN_ID: ${{ github.run_id }}
+  RUN_ATTEMPT: ${{ github.run_attempt }}
+  LINEAR_WORKSPACE_UUID: ${{ vars.LINEAR_WORKSPACE_UUID }}
+  LINEAR_TIME_UUID: ${{ vars.LINEAR_TIME_UUID }}
+  LINEAR_PUBLICADOR_USUARIO_UUID: ${{ vars.LINEAR_PUBLICADOR_USUARIO_UUID }}
+  LINEAR_CARD_DESCARTAVEL_UUID: ${{ vars.LINEAR_CARD_DESCARTAVEL_UUID }}
+
+jobs:
+  descobrir:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: agentes
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      ha_card: ${{ steps.descobrir.outputs.ha_card }}
+      card: ${{ steps.descobrir.outputs.card }}
+      card_uuid: ${{ steps.descobrir.outputs.card_uuid }}
+      pr: ${{ steps.descobrir.outputs.pr }}
+      sha: ${{ steps.descobrir.outputs.sha }}
+      contrato: ${{ steps.descobrir.outputs.contrato }}
+      execucao: ${{ steps.descobrir.outputs.execucao }}
+      tentativa: ${{ steps.descobrir.outputs.tentativa }}
+    steps:
+      - name: Baixar a main
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Preparar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Conferir o card, o PR e a esteira
+        id: descobrir
+        env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          CARD: ${{ inputs.card }}
+        run: python3 esteira/bin/qa_agente.py descobrir
+
+  qa:
+    needs: descobrir
+    if: needs.descobrir.outputs.ha_card == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    environment: agentes
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      tentativa: ${{ steps.tentativa.outputs.tentativa }}
+    env:
+      SHA: ${{ needs.descobrir.outputs.sha }}
+      CARD: ${{ needs.descobrir.outputs.card }}
+      CARD_UUID: ${{ needs.descobrir.outputs.card_uuid }}
+      PR: ${{ needs.descobrir.outputs.pr }}
+      SHA_CANDIDATA: ${{ needs.descobrir.outputs.sha }}
+      CONTRATO: ${{ needs.descobrir.outputs.contrato }}
+      ESTEIRA_EXECUCAO: ${{ needs.descobrir.outputs.execucao }}
+      ESTEIRA_TENTATIVA: ${{ needs.descobrir.outputs.tentativa }}
+    steps:
+      # A tentativa deste job dá nome ao artefato: o publicador nunca lê o relatório de outra tentativa.
+      - name: Registrar a tentativa
+        id: tentativa
+        run: echo "tentativa=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Baixar a main (controles, compose, navegador e agente)
+        uses: actions/checkout@v7
+        with:
+          path: controles
+          persist-credentials: false
+      - name: Baixar a candidata
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+          path: candidata
+          persist-credentials: false
+      - name: Preparar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Preparar as pastas e as credenciais efêmeras (mascaradas)
+        run: |
+          mkdir -p "$RUNNER_TEMP/qa/saida" "$RUNNER_TEMP/vazio"
+          senha="$(openssl rand -base64 24)"
+          segredo="$(openssl rand -hex 32)"
+          echo "::add-mask::$senha"
+          echo "::add-mask::$segredo"
+          {
+            echo "LAB_SENHA_SEED=$senha"
+            echo "LAB_JWT_SEGREDO=$segredo"
+            echo "CANDIDATA=$GITHUB_WORKSPACE/candidata"
+            echo "CONTROLES=$GITHUB_WORKSPACE/controles"
+            echo "ROTEIRO=$RUNNER_TEMP/vazio"
+            echo "SAIDA=$RUNNER_TEMP/vazio"
+          } >> "$GITHUB_ENV"
+      # O aceite e o PR são lidos aqui, antes de qualquer código da candidata rodar e sem a chave do modelo.
+      - name: Ler o aceite e o PR
+        env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 controles/esteira/bin/qa_agente.py contexto --saida "$RUNNER_TEMP/qa"
+      - name: Construir o navegador (main)
+        run: |
+          docker compose -f controles/esteira/verificador/compose.yml --profile verificar build --quiet navegador
+          echo "NAVEGADOR_ID=$(docker image inspect verificador-navegador -f '{{.Id}}')" >> "$GITHUB_ENV"
+      - name: Construir a candidata
+        run: docker compose -f controles/esteira/verificador/compose.yml build --quiet api web
+      - name: Subir o preview na rede interna
+        run: |
+          docker compose -f controles/esteira/verificador/compose.yml up -d --wait db api web
+          rede="$(docker network inspect verificador_preview -f '{{.Internal}} {{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}')"
+          echo "rede do preview: $rede"
+          if [ "$rede" != "true isolated" ]; then
+            echo "::error::a rede do preview não está interna e isolada"
+            exit 1
+          fi
+          if [ "$(docker image inspect verificador-navegador -f '{{.Id}}')" != "$NAVEGADOR_ID" ]; then
+            echo "::error::a imagem do navegador mudou depois do build da candidata"
+            exit 1
+          fi
+      - name: Instalar o SDK do modelo
+        run: |
+          sdk="$(python3 -c "import json; print(json.load(open('controles/esteira/agentes/qa/config.json'))['sdk'])")"
+          python3 -m pip install --quiet --disable-pip-version-check "$sdk"
+      # A chave do modelo existe só neste passo e só no processo do agente: o navegador é iniciado com
+      # ambiente explícito, sem ela.
+      - name: Testar no navegador
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: python3 controles/esteira/bin/qa_agente.py testar --contexto "$RUNNER_TEMP/qa/contexto.json" --saida "$RUNNER_TEMP/qa/saida"
+      - name: Derrubar o preview
+        if: always()
+        run: docker compose -f controles/esteira/verificador/compose.yml --profile verificar --profile qa down -v --remove-orphans
+      # Dados sintéticos; o repositório é público, por isso a retenção mínima (decisão 0015).
+      - name: Entregar o relatório e as capturas ao publicador
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: qa-relatorio-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/qa/saida/relatorio.json
+            ${{ runner.temp }}/qa/saida/E*.png
+          retention-days: 1
+          if-no-files-found: ignore
+      - name: Publicar os eventos
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: eventos-qa-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/qa/saida/eventos.json
+          if-no-files-found: ignore
+
+  # Roda também quando o QA falhou: o card recebe o relatório ou o aviso de que ele não saiu.
+  publicar:
+    needs: [descobrir, qa]
+    if: ${{ always() && needs.descobrir.outputs.ha_card == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: publicador
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    steps:
+      - name: Baixar a main
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Preparar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      # O relatório e as capturas são lidos pela API, em memória e com limites (nada é extraído em disco).
+      - name: Publicar no card e no PR
+        env:
+          LINEAR_API_KEY_PUBLICADOR: ${{ secrets.LINEAR_API_KEY_PUBLICADOR }}
+          GH_TOKEN: ${{ github.token }}
+          CARD: ${{ needs.descobrir.outputs.card }}
+          CARD_UUID: ${{ needs.descobrir.outputs.card_uuid }}
+          PR: ${{ needs.descobrir.outputs.pr }}
+          SHA_CANDIDATA: ${{ needs.descobrir.outputs.sha }}
+          CONTRATO: ${{ needs.descobrir.outputs.contrato }}
+          ESTEIRA_EXECUCAO: ${{ needs.descobrir.outputs.execucao }}
+          ESTEIRA_TENTATIVA: ${{ needs.descobrir.outputs.tentativa }}
+          QA_TENTATIVA: ${{ needs.qa.outputs.tentativa }}
+        run: python3 esteira/bin/qa_agente.py publicar
