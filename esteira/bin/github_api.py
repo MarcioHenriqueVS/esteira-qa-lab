@@ -56,7 +56,15 @@ class _SemRedirecionar(urllib.request.HTTPRedirectHandler):
 
 def ler_do_artefato(token: str, repo: str, artefato: dict[str, Any], arquivo: str) -> bytes | None:
     """Conteúdo de um arquivo do artefato, ou None se o artefato ou o arquivo não servem (tamanho, ausência)."""
-    if artefato.get("expired") or not isinstance(artefato.get("size_in_bytes"), int) or artefato["size_in_bytes"] > MAX_ARTEFATO:
+    return (ler_membros_do_artefato(token, repo, artefato, [arquivo]) or {}).get(arquivo)
+
+
+def ler_membros_do_artefato(token: str, repo: str, artefato: dict[str, Any], nomes: list[str], max_zip: int = MAX_ARTEFATO,
+                            max_arquivo: int = MAX_ARQUIVO) -> dict[str, bytes] | None:
+    """Os arquivos pedidos de um artefato, lidos em memória com limites (nada é extraído em disco).
+
+    Devolve só os que existem uma vez e cabem no limite; None se o artefato não serve."""
+    if artefato.get("expired") or not isinstance(artefato.get("size_in_bytes"), int) or artefato["size_in_bytes"] > max_zip:
         return None
     pedido = urllib.request.Request(f"{API}/repos/{repo}/actions/artifacts/{int(artefato['id'])}/zip", headers=_cabecalhos(token))
     try:
@@ -68,16 +76,21 @@ def ler_do_artefato(token: str, repo: str, artefato: dict[str, Any], arquivo: st
         return None
     if not destino or not destino.startswith("https://"):
         return None
+    lidos: dict[str, bytes] = {}
     try:
         with urllib.request.urlopen(urllib.request.Request(destino, headers={"User-Agent": "esteira-qa-lab"}), timeout=60) as resposta:
-            bruto = resposta.read(MAX_ARTEFATO + 1)
-        if len(bruto) > MAX_ARTEFATO:
+            bruto = resposta.read(max_zip + 1)
+        if len(bruto) > max_zip:
             return None
         with zipfile.ZipFile(io.BytesIO(bruto)) as pacote:
-            membros = [m for m in pacote.infolist() if m.filename == arquivo]
-            if len(membros) != 1 or membros[0].file_size > MAX_ARQUIVO:
-                return None
-            with pacote.open(membros[0]) as conteudo:
-                return conteudo.read(MAX_ARQUIVO + 1)[:MAX_ARQUIVO]
+            for nome in nomes:
+                membros = [m for m in pacote.infolist() if m.filename == nome]
+                if len(membros) != 1 or membros[0].file_size > max_arquivo:
+                    continue
+                with pacote.open(membros[0]) as conteudo:
+                    dados = conteudo.read(max_arquivo + 1)
+                if len(dados) <= max_arquivo:
+                    lidos[nome] = dados
     except (urllib.error.URLError, TimeoutError, zipfile.BadZipFile, OSError):
         return None
+    return lidos

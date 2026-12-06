@@ -125,6 +125,8 @@ O agente do PR é consultivo e fica desligado até a variável `AGENTE_DO_PR` va
 
 Fase 7 (decisão 0012). Quando o card vai para "Ready to test", o agente escreve, a partir do aceite confirmado, um roteiro de verificação. Um navegador executa o roteiro num preview da versão, numa rede isolada e sem chave nenhuma, e o relatório vai para o card. Quem move o card para "Test Approved" ou "Test Failed" é a pessoa.
 
+O agente QA no navegador (decisão 0015) é disparado à mão com o card em "Ready to test" (`gh workflow run qa-agente.yml -f card=LAB-n`): lê o diff e o código da versão, consulta o banco do preview só para leitura, entra como qualquer usuário, usa o sistema como uma pessoa, testa cada critério do aceite e explora em volta, avalia a interface e tira capturas como evidência. O relatório, com as capturas, vai para o card; o PR recebe um resumo.
+
 ```bash
 gh workflow run verificador.yml -f card=LAB-12   # verifica agora o card LAB-12
 ```

@@ -19,6 +19,8 @@ dev = [
     "pytest>=8.3",
     "httpx2",
     "ruff>=0.6",
+    # validador de SQL do agente QA (esteira/bin/qa_fontes.py), na versão do job do QA: os testes da esteira usam este ambiente
+    "pglast==8.9",
 ]
 
 [build-system]

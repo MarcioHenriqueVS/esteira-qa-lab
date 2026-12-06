@@ -1,0 +1,47 @@
+{
+  "versao": "2026-12-06.2",
+  "sdk": "anthropic==2.15.0",
+  "modelo": "claude-opus-5-5",
+  "esforco": "medium",
+  "max_tokens": 8000,
+  "preco_usd_por_mtok": {
+    "claude-opus-5-5": {
+      "entrada": 4.0,
+      "saida": 20.0,
+      "cache_escrita": 5.0,
+      "cache_leitura": 0.2
+    }
+  },
+  "limite_segundos_chamada": 180,
+  "prazo_prontidao_segundos": 240,
+  "prazo_acao_segundos": 60,
+  "tetos": {
+    "turnos": 90,
+    "acoes": 80,
+    "capturas": 20,
+    "segundos": 1500,
+    "usd": 8.0,
+    "tokens_entrada": 6000000
+  },
+  "reserva_final": {
+    "turnos": 3,
+    "segundos": 180,
+    "usd": 1.0,
+    "tokens_entrada": 400000
+  },
+  "max_bytes_captura": 3000000,
+  "max_resposta_navegador": 4500000,
+  "max_bytes_artefato": 45000000,
+  "prazo_anexos_segundos": 240,
+  "pacotes": [
+    "anthropic==2.15.0",
+    "pglast==8.9"
+  ],
+  "codigo": {
+    "max_bytes_rodada": 1500000,
+    "max_bytes_arquivo": 400000
+  },
+  "banco": {
+    "prazo_segundos": 15
+  }
+}

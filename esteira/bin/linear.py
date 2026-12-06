@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -96,14 +97,14 @@ def _erro(bruto: Any) -> dict[str, str]:
     return {"tipo": re.sub(r"[^a-z0-9_ ]", "", tipo)[:40] or "desconhecido", "mensagem": str(bruto.get("message") or "")}
 
 
-def graphql(chave: str, consulta: str, variaveis: dict[str, Any] | None = None) -> Resposta:
+def graphql(chave: str, consulta: str, variaveis: dict[str, Any] | None = None, timeout: float = 30) -> Resposta:
     corpo = json.dumps({"query": consulta, "variables": variaveis or {}}).encode()
     pedido = urllib.request.Request(
         URL, data=corpo, method="POST",
         headers={"Authorization": chave, "Content-Type": "application/json"},
     )
     try:
-        with urllib.request.urlopen(pedido, timeout=30) as resposta:
+        with urllib.request.urlopen(pedido, timeout=timeout) as resposta:
             bruto = resposta.read()
     except urllib.error.HTTPError as erro:
         bruto = erro.read()  # o Linear devolve os erros GraphQL também em 4xx
@@ -308,6 +309,49 @@ def gravar_comentario(chave: str, card_uuid: str, existente: dict[str, Any] | No
     comentario = feito.get("comment") or {}
     valido = resposta.ok and feito.get("success") and comentario.get("id") and (not existente or comentario["id"] == existente["id"])
     return resposta, (comentario if valido else {})
+
+
+MUTACAO_UPLOAD = """
+mutation Upload($tipo: String!, $nome: String!, $tamanho: Int!) {
+  fileUpload(contentType: $tipo, filename: $nome, size: $tamanho) {
+    success uploadFile { uploadUrl assetUrl headers { key value } }
+  }
+}
+"""
+
+
+def subir_arquivo(chave: str, nome: str, tipo: str, dados: bytes, prazo: float = 90) -> str | None:
+    """Sobe um arquivo para o Linear (fileUpload → PUT com os cabeçalhos devolvidos) e devolve o assetUrl, ou None.
+
+    As duas etapas cabem no `prazo` (segundos)."""
+    limite = time.monotonic() + prazo
+    try:
+        resposta = graphql(chave, MUTACAO_UPLOAD, {"tipo": tipo, "nome": nome, "tamanho": len(dados)}, timeout=min(30.0, prazo))
+    except ErroLinear as erro:
+        print(f"Linear (upload): {erro}")
+        return None
+    feito = (resposta.dados or {}).get("fileUpload") or {}
+    arquivo = feito.get("uploadFile") or {}
+    destino, endereco = arquivo.get("uploadUrl"), arquivo.get("assetUrl")
+    if not (resposta.ok and feito.get("success") and isinstance(destino, str) and destino.startswith("https://")
+            and isinstance(endereco, str) and endereco.startswith("https://")):
+        print(f"Linear (upload): {resposta.detalhe(chave)}")
+        return None
+    cabecalhos = {"Content-Type": tipo, "Cache-Control": "public, max-age=31536000"}
+    for item in arquivo.get("headers") or []:
+        if isinstance(item, dict) and isinstance(item.get("key"), str) and isinstance(item.get("value"), str):
+            cabecalhos[item["key"]] = item["value"]
+    restante = limite - time.monotonic()
+    if restante < 1:
+        return None
+    pedido = urllib.request.Request(destino, data=dados, method="PUT", headers=cabecalhos)
+    try:
+        with urllib.request.urlopen(pedido, timeout=min(60.0, restante)) as envio:
+            enviado = 200 <= envio.status < 300
+    except (urllib.error.URLError, TimeoutError) as erro:
+        print(f"Linear (upload): envio falhou ({type(erro).__name__})")
+        return None
+    return endereco if enviado else None
 
 
 def com_comentario(chave: str, estado: str, marca: str, trecho: str) -> list[dict[str, Any]]:
