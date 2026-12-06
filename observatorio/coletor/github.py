@@ -192,7 +192,8 @@ def _eventos_da_tentativa(execucao, tentativa, jobs_tentativa, decisao, tarefa, 
     for job in sorted(jobs_tentativa, key=lambda j: (j.get("started_at") or j.get("created_at") or "", j["id"])):
         if not job.get("started_at"):
             continue  # na fila: não é trabalho; o intervalo fica como tempo sem atividade
-        nome_job = job["name"]
+        # A decisão tem outro nome fora do PR (decisao-main, decisao-manual; decisão 0013).
+        nome_job = "decisao" if str(job["name"]).startswith("decisao-") else job["name"]
         fase, tipo, nome, acao = MAPA_JOBS.get(nome_job, ("valida", "bot", nome_job, f"Job {nome_job}"))
         motivo = None
         if job.get("status") != "completed" or job.get("completed_at") is None:

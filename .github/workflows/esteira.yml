@@ -443,7 +443,10 @@ jobs:
           path: resultados/resultado-conflito.json
           if-no-files-found: ignore
 
+  # O check `decisao` é só do PR oficial para a main (o que o ruleset exige). Push na main e
+  # disparo manual decidem com outro nome, para não competir com o check do PR (decisão 0013).
   decisao:
+    name: ${{ github.event_name == 'pull_request' && 'decisao' || github.event_name == 'push' && 'decisao-main' || 'decisao-manual' }}
     needs: [candidata, backend, frontend, verificacao]
     if: always()
     runs-on: ubuntu-24.04
