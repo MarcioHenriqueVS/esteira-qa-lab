@@ -1,9 +1,9 @@
 """Fonte esteira: eventos que os próprios jobs da esteira publicam como artefato.
 
 Só entram artefatos `eventos-<job>-<tentativa>` de execuções dos workflows `analista-card`,
-`porteiro-aceite`, `aceite-do-pr`, `conflito-do-pr`, `triagem-da-falha` e `verificador` deste repositório, na
-`main`, disparadas por agenda, manualmente, pela conclusão do `esteira` ou, no check de conflito,
-por um comentário de confirmação no PR. Cada artefato é
+`porteiro-aceite`, `aceite-do-pr`, `conflito-do-pr`, `triagem-da-falha`, `revisao-do-pr` e `verificador` deste
+repositório, na `main`, disparadas por agenda, manualmente, pela conclusão do `esteira` ou, no check de
+conflito, por um comentário de confirmação no PR. Cada artefato é
 validado sozinho (contrato v1, origem, execução e tentativa); um artefato inválido é
 descartado com aviso e não atrapalha os demais. O que já foi baixado fica no cache local,
 então os eventos continuam visíveis depois que a execução sai da listagem recente.
@@ -21,9 +21,9 @@ from observatorio.coletor.evento import EventoInvalido, fases_do_processo, valid
 from observatorio.coletor.github import REPO, _gh_json
 
 WORKFLOWS = ("analista-card.yml", "porteiro-aceite.yml", "aceite-do-pr.yml", "conflito-do-pr.yml", "triagem-da-falha.yml",
-             "verificador.yml")
+             "revisao-do-pr.yml", "verificador.yml")
 DISPAROS = ("schedule", "workflow_dispatch", "workflow_run", "issue_comment")
-NOME = re.compile(r"eventos-(analise|publicacao|porteiro|aceite|conflito|explicacao|triagem|roteiro|verificador)-([0-9]+)")
+NOME = re.compile(r"eventos-(analise|publicacao|porteiro|aceite|conflito|explicacao|triagem|revisao|roteiro|verificador)-([0-9]+)")
 PAGINAS = 3
 
 

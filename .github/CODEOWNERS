@@ -15,3 +15,5 @@
 /app/frontend/package-lock.json @MarcioHenriqueVS
 /app/frontend/vite.config.ts @MarcioHenriqueVS
 /app/frontend/vitest-resultado.ts @MarcioHenriqueVS
+# A régua da revisão pelo guia (decisão 0014): mudar a régua é mudar o que o agente cobra.
+/docs/guias/ @MarcioHenriqueVS

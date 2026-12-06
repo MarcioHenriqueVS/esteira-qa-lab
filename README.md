@@ -119,7 +119,7 @@ Segunda e terceira fatias da fase 6 (decisões 0010 e 0011). O `esteira` coleta 
 /conferi K-1a2b3c4d5e K-6f7a8b9c0d
 ```
 
-O agente do PR é consultivo e fica desligado até a variável `AGENTE_DO_PR` valer `ligado`: explica cada item no mesmo comentário e, quando o CI reprova, publica a triagem da falha com a correção proposta. Os dois checks estão em observação: não bloqueiam o merge.
+O agente do PR é consultivo e fica desligado até a variável `AGENTE_DO_PR` valer `ligado`: explica cada item no mesmo comentário e, quando o CI reprova, publica a triagem da falha com a correção proposta. Quando o CI aprova, o workflow `revisao-do-pr` compara o diff do app com os guias de `docs/guias/` e publica até cinco desvios, cada um com a regra e a linha (decisão 0014). Os dois checks estão em observação: não bloqueiam o merge.
 
 ## Verificador independente
 

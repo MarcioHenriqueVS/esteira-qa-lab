@@ -1,0 +1,23 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["resumo", "achados"],
+  "properties": {
+    "resumo": {"type": "string"},
+    "achados": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["regra", "arquivo", "linha", "problema", "sugestao"],
+        "properties": {
+          "regra": {"type": "string"},
+          "arquivo": {"type": "string"},
+          "linha": {"type": "integer"},
+          "problema": {"type": "string"},
+          "sugestao": {"type": "string"}
+        }
+      }
+    }
+  }
+}

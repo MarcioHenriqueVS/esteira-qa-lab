@@ -261,9 +261,8 @@
     {
       "fase": "valida",
       "participante": "agente",
-      "texto": "Nuvem, consultivo: explica cada item da resolução de conflito e tria a falha comprovada do CI, propondo a correção",
-      "detalhe": "Uma chamada ao modelo, sem ferramentas, com saída estruturada e conferida. Entra como texto num comentário do PR; não muda decisão nem status. Desligado por padrão; nunca roda para fork. A triagem não recebe a mensagem de erro dos testes.",
-      "em_espera": "revisor consultivo"
+      "texto": "Nuvem, consultivo: explica cada item da resolução de conflito, tria a falha comprovada do CI, propondo a correção, e revisa o PR aprovado pelos guias de implementação",
+      "detalhe": "Uma chamada ao modelo, sem ferramentas, com saída estruturada e conferida. Entra como texto num comentário do PR; não muda decisão nem status. Desligado por padrão; nunca roda para fork. A triagem não recebe a mensagem de erro dos testes. A revisão compara o diff do app com os guias da main (docs/guias/): uma por SHA, até cinco por PR, cada achado com a regra e a linha conferidas no trecho."
     },
     {
       "fase": "valida",

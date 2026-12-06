@@ -1,0 +1,186 @@
+# Fase 6 do processo: revisão do PR aprovado pelos guias de implementação (decisão 0014).
+# Workflow confiável: roda só código da main, lê os guias da main e nunca baixa o código do PR
+# (o diff vem da API, como dado). É consultivo: publica um comentário no PR e não muda decisão
+# nem status. Liga com a variável do repositório AGENTE_DO_PR=ligado. Nunca roda para PR de fork.
+name: revisao-do-pr
+run-name: revisão depois da esteira ${{ github.event.workflow_run.id }}
+
+on:
+  workflow_run:
+    workflows: [esteira]
+    types: [completed]
+
+permissions:
+  contents: read
+
+env:
+  RUN_ID: ${{ github.run_id }}
+  RUN_ATTEMPT: ${{ github.run_attempt }}
+
+jobs:
+  # Confere a execução aprovada e resolve o PR pela API. Só leitura.
+  identificar:
+    if: >-
+      github.ref == 'refs/heads/main' && vars.AGENTE_DO_PR == 'ligado'
+      && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      pr: ${{ steps.identificar.outputs.pr }}
+      sha: ${{ steps.identificar.outputs.sha }}
+      execucao: ${{ steps.identificar.outputs.execucao }}
+      tentativa: ${{ steps.identificar.outputs.tentativa }}
+    steps:
+      - name: Baixar a main
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Preparar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Conferir a execução aprovada e resolver o PR
+        id: identificar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ESTEIRA_EXECUCAO: ${{ github.event.workflow_run.id }}
+          ESTEIRA_TENTATIVA: ${{ github.event.workflow_run.run_attempt }}
+          PEDIDO_PR: ""
+          PEDIDO_SHA: ${{ github.event.workflow_run.head_sha }}
+          PEDIDO_ID: ""
+        run: python3 esteira/bin/agente_pr.py identificar-revisao
+
+  # Sob a trava do PR resolvido (fila sem descarte: um publicar pendente nunca é trocado por um
+  # preparar mais novo): confere a decisão aprovada, reserva a revisão no comentário,
+  # antes de o job com a chave rodar, e monta o pacote com o diff do app e os guias da main.
+  preparar:
+    needs: identificar
+    if: needs.identificar.outputs.pr != ''
+    concurrency:
+      group: revisao-pr-${{ needs.identificar.outputs.pr }}
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    outputs:
+      revisar: ${{ steps.preparar.outputs.revisar }}
+    steps:
+      - name: Baixar a main
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Preparar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Reservar a revisão e montar o pacote
+        id: preparar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_IDENTIFICADO: ${{ needs.identificar.outputs.pr }}
+          SHA_IDENTIFICADO: ${{ needs.identificar.outputs.sha }}
+          EXECUCAO_IDENTIFICADA: ${{ needs.identificar.outputs.execucao }}
+          TENTATIVA_IDENTIFICADA: ${{ needs.identificar.outputs.tentativa }}
+        run: python3 esteira/bin/agente_pr.py preparar-revisao --saida saida
+      - name: Entregar o pacote ao agente
+        if: steps.preparar.outputs.revisar == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: pacote-revisao-${{ github.run_attempt }}
+          path: saida/pacote-revisao.json
+          if-no-files-found: error
+
+  # A chave do modelo fica só neste job, que não tem poder de escrita.
+  revisar:
+    needs: preparar
+    if: needs.preparar.outputs.revisar == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: agentes
+    permissions:
+      contents: read
+    steps:
+      - name: Baixar a main
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Preparar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Baixar o pacote desta tentativa
+        uses: actions/download-artifact@v8
+        with:
+          name: pacote-revisao-${{ github.run_attempt }}
+          path: entrada
+      - name: Instalar o SDK do modelo
+        run: |
+          sdk="$(python3 -c "import json; print(json.load(open('esteira/agentes/agente-pr/config.json'))['sdk'])")"
+          python3 -m pip install --quiet --disable-pip-version-check "$sdk"
+      - name: Revisar pelo guia
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: python3 esteira/bin/agente_pr.py revisar --entrada entrada --saida saida
+      - name: Entregar a revisão
+        uses: actions/upload-artifact@v7
+        with:
+          name: revisao-${{ github.run_attempt }}
+          path: saida/revisao.json
+          if-no-files-found: error
+      - name: Publicar os eventos
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: eventos-revisao-${{ github.run_attempt }}
+          path: saida/eventos.json
+          if-no-files-found: ignore
+
+  # Troca a reserva pela revisão, se a reserva ainda é desta corrida. Roda também quando o agente
+  # falhou: aí o comentário passa a dizer que a revisão não saiu, e a tentativa continua contada.
+  publicar:
+    needs: [identificar, preparar, revisar]
+    if: ${{ always() && needs.preparar.outputs.revisar == 'true' }}
+    concurrency:
+      group: revisao-pr-${{ needs.identificar.outputs.pr }}
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Baixar a main
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Preparar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Baixar a revisão desta tentativa
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: revisao-${{ github.run_attempt }}
+          path: entrada
+      - name: Publicar a revisão no PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_IDENTIFICADO: ${{ needs.identificar.outputs.pr }}
+          SHA_IDENTIFICADO: ${{ needs.identificar.outputs.sha }}
+          EXECUCAO_IDENTIFICADA: ${{ needs.identificar.outputs.execucao }}
+          TENTATIVA_IDENTIFICADA: ${{ needs.identificar.outputs.tentativa }}
+        run: python3 esteira/bin/agente_pr.py publicar-revisao --entrada entrada
