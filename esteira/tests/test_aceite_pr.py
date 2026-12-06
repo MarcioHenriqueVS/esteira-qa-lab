@@ -1,5 +1,6 @@
 """Check do aceite do PR: citações nos resultados, identidade da execução, evidência e decisão."""
 
+import importlib.util
 import json
 import os
 import sys
@@ -14,8 +15,14 @@ import aceite as ac  # noqa: E402
 import aceite_pr  # noqa: E402
 import analise as an  # noqa: E402
 import linear  # noqa: E402
-import pytest_resultado  # noqa: E402
 import resultado  # noqa: E402
+
+# No CI, o plugin `pytest_resultado` já vem carregado da base (os controles vigentes). O teste confere o
+# da candidata: carrega o arquivo dela com outro nome, sem depender do que já está em sys.modules.
+_especificacao = importlib.util.spec_from_file_location(
+    "pytest_resultado_da_candidata", Path(__file__).resolve().parents[1] / "bin" / "pytest_resultado.py")
+pytest_resultado = importlib.util.module_from_spec(_especificacao)
+_especificacao.loader.exec_module(pytest_resultado)
 
 REPO = aceite_pr.REPO
 SHA = "a" * 40
