@@ -1,5 +1,5 @@
 {
-  "versao": "rascunho-v2.12",
+  "versao": "rascunho-v2.13",
   "titulo": "Do card à produção",
   "principios": [
     "Três fontes de verdade: o Linear guarda a intenção, o GitHub e o CI guardam a evidência, o sistema de entrega guarda o que está em produção.",
@@ -102,7 +102,7 @@
       "nome": "Integra",
       "estado_linear": "Em verificação",
       "rigida": false,
-      "resumo": "Uma regra e um clique: o ruleset exige o check de decisão verde e a branch atualizada com a base; o merge é sempre feito por um humano. Sem bot nem agente próprios."
+      "resumo": "Uma regra e um clique: o ruleset exige a decisão do PR oficial e a branch atualizada; o merge é sempre feito por um humano. PR que mexe em controle só entra com a autorização explícita do dono. Sem bot nem agente próprios."
     },
     {
       "id": "libera",
@@ -309,14 +309,14 @@
     {
       "fase": "integra",
       "participante": "humano",
-      "texto": "Faz o merge, sempre ação humana; revisão de código (decisão em aberto)"
+      "texto": "Faz o merge, sempre ação humana; autoriza explicitamente o PR que mexe em controle; revisão de código (decisão em aberto)"
     },
     {
       "fase": "integra",
       "participante": "bot",
       "texto": "Sem bot próprio: o ruleset libera e um humano faz o merge",
       "em_espera": "fila de merge, acionada por humano",
-      "detalhe": "No laboratório, o mesclar.sh confere o conteúdo da decisão (execução oficial, tentativa, sem simulação) antes do merge; é um script de conferência, não um bot novo."
+      "detalhe": "Enquanto a troca pelo botão não for provada, o mesclar.sh continua obrigatório: confere a execução oficial, a tentativa, a evidência e a base usada antes do merge. É um script de conferência, não um bot novo."
     },
     {
       "fase": "integra",
@@ -332,7 +332,8 @@
     {
       "fase": "integra",
       "participante": "regra",
-      "texto": "Ruleset: check de decisão obrigatório e modo estrito"
+      "texto": "Rulesets versionados: decisão do PR oficial obrigatória, modo estrito e squash; controles (CODEOWNERS) só com a autorização explícita do dono",
+      "detalhe": "O check `decisao` é só do PR oficial para a main; push e disparo manual decidem com outro nome. Os rulesets ficam em esteira/regras e um conferidor só de leitura compara com o GitHub."
     },
     {
       "fase": "libera",

@@ -131,6 +131,21 @@ gh workflow run verificador.yml -f card=LAB-12   # verifica agora o card LAB-12
 
 A agenda liga com a variável `VERIFICADOR_AGENDA=ligada`.
 
+## Como mesclar
+
+Fase 8 (decisão 0013). O merge é sempre de uma pessoa. Até a troca pelo botão ser provada, ele passa pelo `mesclar.sh`, que confere a execução oficial, a tentativa e a evidência antes do merge:
+
+```bash
+esteira/bin/mesclar.sh <PR>                                   # PR comum
+esteira/bin/mesclar.sh <PR> --controles-revisados=<sha do head>   # PR que mexe em controle (.github/CODEOWNERS)
+```
+
+Os rulesets da `main` estão versionados em `esteira/regras/`. Para conferir o que está ativo no GitHub:
+
+```bash
+GH_TOKEN=$(gh auth token) python3 esteira/bin/regras.py
+```
+
 ## Estado
 
 M0 (esteira mínima) concluído: ver `docs/aceites/M0-esteira-minima.md`. Fases 1, 3 e 5 do processo (analista do card, porteiro do aceite e convenções da implementação) implementadas: ver `docs/aceites/F1-analista-do-card.md`, `docs/aceites/F3-porteiro-do-aceite.md` e `docs/aceites/F5-implementacao.md`.

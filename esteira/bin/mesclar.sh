@@ -37,8 +37,9 @@ if not caminhos or len(caminhos) != dados.get("changedFiles"):
 print("\n".join(caminhos))
 ')" || { echo "Merge recusado: lista de arquivos do PR vazia ou incompleta." >&2; exit 5; }
 
-# Arquivos de controle: executam os checks obrigatórios, produzem evidência ou decidem.
-padrao='^(\.github/workflows/|esteira/|e2e/|docker-compose\.yml$|app/backend/pyproject\.toml$|app/backend/tests/conftest\.py$|app/frontend/package\.json$|app/frontend/vite\.config\.ts$|app/frontend/vitest-resultado\.ts$)'
+# Arquivos de controle: executam os checks obrigatórios, produzem evidência, decidem ou definem
+# quem decide. A mesma lista do .github/CODEOWNERS (decisão 0013; test_regras.py confere).
+padrao='^(\.github/|esteira/|e2e/|docker-compose\.yml$|app/backend/pyproject\.toml$|app/backend/uv\.lock$|app/backend/tests/conftest\.py$|app/frontend/package\.json$|app/frontend/package-lock\.json$|app/frontend/vite\.config\.ts$|app/frontend/vitest-resultado\.ts$)'
 controles="$(printf '%s\n' "$arquivos" | grep -E "$padrao" || true)"
 if [ -n "$controles" ]; then
   echo "O PR altera arquivos de controle da esteira:"

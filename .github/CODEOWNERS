@@ -1,0 +1,17 @@
+# Controles da esteira (decisão 0013): o que executa os checks obrigatórios, produz evidência,
+# decide ou define quem decide. É a mesma lista do `esteira/bin/mesclar.sh`; o teste
+# `esteira/tests/test_regras.py` confere que as duas classificam igual cada arquivo do repositório.
+# Com o ruleset "controles exigem autorização explícita" ativo, um PR que mexe aqui só entra com o
+# gesto explícito do dono (decisão 0013). Sem o ruleset, este arquivo só documenta.
+
+/.github/ @MarcioHenriqueVS
+/esteira/ @MarcioHenriqueVS
+/e2e/ @MarcioHenriqueVS
+/docker-compose.yml @MarcioHenriqueVS
+/app/backend/pyproject.toml @MarcioHenriqueVS
+/app/backend/uv.lock @MarcioHenriqueVS
+/app/backend/tests/conftest.py @MarcioHenriqueVS
+/app/frontend/package.json @MarcioHenriqueVS
+/app/frontend/package-lock.json @MarcioHenriqueVS
+/app/frontend/vite.config.ts @MarcioHenriqueVS
+/app/frontend/vitest-resultado.ts @MarcioHenriqueVS

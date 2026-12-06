@@ -24,6 +24,7 @@ Decisão 0008. Vale para qualquer pessoa ou agente que implemente um card.
 - Se a esteira listar itens da resolução de conflito no PR (decisão 0010), quem confirma com `/conferi` é uma pessoa, depois de olhar cada item. Agente não confirma: mostra o item a quem vai conferir.
 - A triagem de falha e a explicação de conflito que a esteira publica são consultivas (decisão 0011). Não enfraqueça, pule nem remova um teste para o CI passar.
 - Com o PR pronto e a esteira aprovada, o card vai para "Ready to test": o verificador independente confere o aceite no navegador (decisão 0012). Quem move o card depois do relatório é uma pessoa.
+- Agente não mescla PR, não contorna ruleset e não aplica ruleset. Mexer em controle (`.github/CODEOWNERS`) exige a autorização explícita do dono (decisão 0013).
 
 ## Evidência e esteira
 
